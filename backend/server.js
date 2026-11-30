@@ -263,6 +263,16 @@ function validateTemplate(body) {
     const { field, mode, x, y, w, h } = region ?? {}
     if (!templateFields.includes(field) || seen.has(field)) fail(400, 'Selecciona campos distintos y válidos.')
     seen.add(field)
+    if (mode === 'position') {
+      const { aliases, direction, zone } = region
+      if (!['folio', 'originalFolio', 'total', 'date', 'time'].includes(field)
+        || !['right', 'below', 'either'].includes(direction) || !['any', 'top', 'bottom'].includes(zone)
+        || !Array.isArray(aliases) || aliases.length < 1 || aliases.length > 5
+        || !aliases.every(label => typeof label === 'string' && label.trim() && label.length <= 60 && !/[\r\n]/.test(label))) {
+        fail(400, 'Configura hasta cinco etiquetas y una posición para el campo.')
+      }
+      return { field, mode, aliases: aliases.map(label => scrub(label.trim())), direction, zone }
+    }
     if (mode === 'label') {
       const label = typeof region.label === 'string' ? scrub(region.label.trim()) : ''
       if (!label || label.length > 60 || /[\r\n]/.test(label)) fail(400, 'Indica una etiqueta de hasta 60 caracteres.')

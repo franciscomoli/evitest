@@ -80,6 +80,97 @@ function regionValue(field, raw) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '1000' ? value : ''
 }
 
+function normalizeLabel(text) {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es').replace(/[ \t]+/g, ' ')
+}
+
+function readLabel(lines, field, label) {
+  const prefix = normalizeLabel(label)
+  if (!prefix) return { raw: '', value: '' }
+  const candidates = new Map()
+  const matches = []
+  for (const [index, line] of lines.entries()) {
+    const normalized = normalizeLabel(line)
+    if (!normalized.startsWith(prefix) || !/^[\s:$#]|^$/.test(normalized.slice(prefix.length))) continue
+    // Match against normalized text, but retain accents and original characters in the value.
+    let end = 0
+    while (end < line.length && normalizeLabel(line.slice(0, end)).length < prefix.length) end++
+    while (/^\p{M}/u.test(line.slice(end))) end++
+    let raw = line.slice(end).replace(/^\s*[:#]?\s*/, '')
+    if (regionPatterns[field] && /^\$?$/.test(raw)) raw = lines[index + 1] ?? ''
+    matches.push(raw)
+    const value = regionValue(field, raw)
+    if (value) candidates.set(value, raw)
+  }
+  if (candidates.size !== 1) return { raw: matches.length === 1 ? matches[0] : '', value: '' }
+  const [[value, raw]] = candidates
+  return { raw, value }
+}
+
+function fallbackValue(lines, field) {
+  if (!regionPatterns[field]) return ''
+  const candidates = new Set(lines.map(line => regionValue(field, extract(line)[field])).filter(Boolean))
+  return candidates.size === 1 ? [...candidates][0] : ''
+}
+
+function positionWords(tsv) {
+  const lines = new Map()
+  for (const row of tsv.split(/\r?\n/)) {
+    const [level, page, block, paragraph, line, , x, y, w, h, confidence, text] = row.split('\t')
+    if (level !== '5' || !text?.trim()) continue
+    const key = [page, block, paragraph, line].join(':')
+    if (!lines.has(key)) lines.set(key, [])
+    lines.get(key).push({ text: text.trim(), x: Number(x), y: Number(y), w: Number(w), h: Number(h), confidence: Number(confidence) })
+  }
+  return [...lines.values()].map(line => line.sort((a, b) => a.x - b.x))
+}
+
+function readPosition(lines, region, width, height) {
+  const tokens = label => normalizeLabel(label).replace(/[:#]+$/g, '').split(' ')
+  const aliases = region.aliases.map(tokens)
+  const candidates = new Map()
+  const values = lines.flatMap(line => {
+    const text = line.map(word => word.text).join(' ')
+    if (scrub(text) !== text) return []
+    return line.map(word => ({ ...word, value: regionValue(region.field, word.text) })).filter(word => word.value)
+  })
+  for (const line of lines) {
+    for (const [index, word] of line.entries()) {
+      if (region.zone === 'top' && word.y > height * .4) continue
+      if (region.zone === 'bottom' && word.y < height * .6) continue
+      const alias = aliases.filter(alias => alias.every((part, offset) =>
+        tokens(line[index + offset]?.text ?? '')[0] === part)).sort((a, b) => b.length - a.length)[0]
+      if (!alias) continue
+      const end = line[index + alias.length - 1]
+      const anchor = { x: word.x, y: Math.min(word.y, end.y), w: end.x + end.w - word.x, h: Math.max(word.h, end.h) }
+      const unit = Math.max(anchor.h, 1)
+      const center = anchor.y + anchor.h / 2
+      for (const candidate of values) {
+        const deltaY = (candidate.y + candidate.h / 2 - center) / unit
+        const deltaX = (candidate.x - anchor.x - anchor.w) / unit
+        const alignment = Math.abs(candidate.x - anchor.x) / unit
+        let distance = Infinity
+        if (region.direction !== 'below' && Math.abs(deltaY) <= .55 && deltaX >= -.15) {
+          distance = deltaX * .12 + Math.abs(deltaY) * 2
+        }
+        if (region.direction !== 'right' && deltaY > .55 && deltaY <= 3 && alignment <= 5) {
+          distance = Math.min(distance, deltaY + alignment * .25)
+        }
+        if (!Number.isFinite(distance)) continue
+        const { text: raw, value } = candidate
+        const score = distance + (100 - candidate.confidence) / 75 - (alias.length - 1) * .4
+        const previous = candidates.get(value)
+        if (!previous || score < previous.score) candidates.set(value, { score, raw, value, anchor, candidate })
+      }
+    }
+  }
+  const [best, next] = [...candidates.values()].sort((a, b) => a.score - b.score)
+  if (!best || (next && next.score - best.score < .5)) return { raw: '', value: '' }
+  const normalize = box => ({ x: box.x / width, y: box.y / height, w: box.w / width, h: box.h / height })
+  return { raw: best.raw, value: best.value, anchor: normalize(best.anchor), box: normalize(best.candidate),
+    ...(best.candidate.confidence < 65 ? { review: true } : {}) }
+}
+
 let activeOcr = 0
 export async function recognize(buffer, template) {
   if (activeOcr >= 2) throw new Error('El OCR está ocupado. Puedes reintentar o ingresar los datos.')
@@ -89,14 +180,14 @@ export async function recognize(buffer, template) {
     directory = await mkdtemp(join(tmpdir(), 'evitest-'))
     const input = join(directory, 'input.jpg')
     const deadline = Date.now() + 25_000
-    async function read(image, mode) {
+    async function read(image, mode, format) {
       const timeout = deadline - Date.now()
       if (timeout <= 0) throw new Error('Se agotó el tiempo de OCR.')
       await writeFile(input, image, { mode: 0o600 })
       const { stdout } = await promisify(execFile)(process.env.OCR_BIN || 'tesseract',
-        [input, 'stdout', '-l', process.env.OCR_LANG || 'spa', '--psm', mode],
+        [input, 'stdout', '-l', process.env.OCR_LANG || 'spa', '--psm', mode, ...(format ? [format] : [])],
         { timeout, maxBuffer: 512_000, env: { ...process.env, OMP_THREAD_LIMIT: '1' } })
-      return scrub(stdout.trim())
+      return format ? stdout : scrub(stdout.trim())
     }
     const text = await read(buffer, '6')
     const fields = extract(text)
@@ -105,15 +196,25 @@ export async function recognize(buffer, template) {
     fields.type = template.type
     const { width, height } = await sharp(buffer).metadata()
     const readings = []
+    const lines = text.normalize('NFC').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    let positions = []
+    if (template.regions.some(region => region.mode === 'position')) {
+      try { positions = positionWords(await read(buffer, '6', 'tsv')) } catch {
+        // Keep the other template methods available if coordinates could not be read.
+      }
+    }
     for (const region of template.regions) {
+      if (region.mode === 'position') {
+        const reading = readPosition(positions, region, width, height)
+        fields[region.field] = reading.value
+        readings.push({ field: region.field, ...reading })
+        continue
+      }
       let raw = ''
       let value = ''
+      let fallback = false
       if (region.mode === 'label') {
-        const prefix = region.label.toLocaleLowerCase('es')
-        const candidates = text.split(/\r?\n/).map(line => line.trim()).filter(line =>
-          line.toLocaleLowerCase('es').startsWith(prefix) && /^[\s:$#]|^$/.test(line.slice(prefix.length)))
-        raw = candidates.length === 1 ? candidates[0].slice(prefix.length).replace(/^\s*[:#]?\s*/, '') : ''
-        value = regionValue(region.field, raw)
+        ({ raw, value } = readLabel(lines, region.field, region.label))
       } else {
         const left = Math.min(width - 1, Math.floor(region.x * width))
         const top = Math.min(height - 1, Math.floor(region.y * height))
@@ -126,11 +227,15 @@ export async function recognize(buffer, template) {
           raw = await read(crop, '7')
           value = regionValue(region.field, raw)
         } catch {
-          // Keep the general OCR result available for the other fields when a region fails.
+          // A failed region can still use the text of the complete document.
+        }
+        if (!value) {
+          value = fallbackValue(lines, region.field)
+          fallback = Boolean(value)
         }
       }
       fields[region.field] = value
-      readings.push({ field: region.field, raw, value })
+      readings.push({ field: region.field, raw, value, ...(fallback ? { fallback } : {}) })
     }
     return { fields, text, readings }
   } finally {

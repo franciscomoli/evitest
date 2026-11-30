@@ -529,13 +529,19 @@ function openTemplate(item) {
     + '<p class="helper" id="template-adjust-status" role="status"></p></div>'
     + '</section><section class="stack">'
     + (editable ? control('field', 'folio', availableFields, { label: 'Campo' })
-    + control('mode', 'crop', { crop: 'Recuadro en la imagen', label: 'Etiqueta en el texto' }, { label: 'Método de lectura' })
+    + control('mode', 'crop', { crop: 'Recuadro en la imagen', label: 'Etiqueta en el texto', position: 'Posición relativa a una etiqueta' }, { label: 'Método de lectura' })
     + '<p class="helper" id="template-instruction">Arrastra sobre la imagen para marcar solo el valor del campo.</p>'
     + '<div id="template-label" hidden>' + control('label', '', undefined, { label: 'Texto de la etiqueta', placeholder: 'Ej. TOTAL A PAGAR' })
+    + '<p class="helper">Para folios, fechas, horas y totales, el valor puede estar a la derecha o en la línea siguiente.</p>'
     + '<button type="button" id="add-label">Guardar etiqueta</button></div>'
+    + '<div id="template-position" class="stack" hidden>'
+    + control('aliases', '', undefined, { label: 'Etiquetas posibles', placeholder: 'FOLIO | N° BOLETA' })
+    + control('direction', 'either', { right: 'A la derecha', below: 'Debajo', either: 'A la derecha o debajo' }, { label: 'Ubicación del valor' })
+    + control('zone', 'any', { any: 'Todo el documento', top: 'Encabezado', bottom: 'Parte inferior' }, { label: 'Zona de la etiqueta' })
+    + '<button type="button" id="add-position">Guardar posición</button></div>'
     + '<div id="template-fields" class="stack"></div>'
       : '<h3>Campos configurados</h3><ul>' + Array.from(regions.values(), region =>
-        '<li>' + escape(fields[region.field]) + ' · ' + escape(region.label || 'Recuadro') + '</li>').join('') + '</ul>')
+        '<li>' + escape(fields[region.field]) + ' · ' + escape(region.aliases?.join(' | ') || region.label || 'Recuadro') + '</li>').join('') + '</ul>')
     + '</section></div>'
     + (editable ? '<label class="template-active"><input type="checkbox" name="active"' + (item?.active ? ' checked' : '')
     + '> Disponible en el OCR de evidencias</label>'
@@ -546,7 +552,7 @@ function openTemplate(item) {
   const canvas = $('#template-preview')
   const source = document.createElement('canvas')
   const output = $('#template-results')
-  const { field, mode, label } = form.elements
+  const { field, mode, label, aliases, direction, zone } = form.elements
   const imageInput = $('#template-image')
   const imageTools = $('#template-image-tools')
   const adjustments = $$('input[type=range]', imageTools)
@@ -557,6 +563,7 @@ function openTemplate(item) {
   let revision = 0
   let loadingImage = 0
   let start
+  let positionReadings = []
   function paint(draft) {
     if (!original || !form.isConnected) return
     const ctx = canvas.getContext('2d')
@@ -570,14 +577,28 @@ function openTemplate(item) {
       ctx.fillRect(...rect)
       ctx.strokeRect(...rect)
     }
+    for (const reading of positionReadings) {
+      ctx.setLineDash([ctx.lineWidth * 2, ctx.lineWidth])
+      const { x, y, w, h } = reading.anchor
+      ctx.strokeRect(x * canvas.width, y * canvas.height, w * canvas.width, h * canvas.height)
+      ctx.setLineDash([])
+      const box = reading.box
+      ctx.fillRect(box.x * canvas.width, box.y * canvas.height, box.w * canvas.width, box.h * canvas.height)
+      ctx.strokeRect(box.x * canvas.width, box.y * canvas.height, box.w * canvas.width, box.h * canvas.height)
+    }
+  }
+
+  function clearTemplateResults() {
+    revision++
+    positionReadings = []
+    output.replaceChildren()
   }
 
   function renderFields() {
-    revision++
-    output.replaceChildren()
+    clearTemplateResults()
     $('#template-fields').innerHTML = Array.from(regions.values(), region =>
       '<div class="actions"><button type="button" data-edit-field="' + region.field + '">' + escape(fields[region.field])
-      + ' · ' + escape(region.label || 'Recuadro') + '</button><button type="button" data-remove-field="' + region.field
+      + ' · ' + escape(region.aliases?.join(' | ') || region.label || 'Recuadro') + '</button><button type="button" data-remove-field="' + region.field
       + '" aria-label="Quitar ' + escape(fields[region.field]) + '">Quitar</button></div>').join('')
     $$('[data-edit-field]', form).forEach(button => {
       button.onclick = () => { field.value = button.dataset.editField; syncField() }
@@ -590,12 +611,18 @@ function openTemplate(item) {
 
   function syncMode() {
     $('#template-label').hidden = mode.value !== 'label'
+    $('#template-position').hidden = mode.value !== 'position'
     $('#template-instruction').hidden = mode.value !== 'crop'
   }
   function syncField() {
     const region = regions.get(field.value)
     mode.value = region?.mode ?? 'crop'
     label.value = region?.label ?? ''
+    aliases.value = region?.aliases?.join(' | ') ?? ''
+    direction.value = region?.direction ?? 'either'
+    zone.value = region?.zone ?? 'any'
+    const supportsPosition = ['folio', 'originalFolio', 'date', 'time', 'total'].includes(field.value)
+    mode.querySelector('[value=position]').disabled = !supportsPosition
     syncMode()
   }
   if (!editable) {
@@ -605,13 +632,23 @@ function openTemplate(item) {
   field.onchange = syncField
   mode.onchange = syncMode
   form.elements.name.oninput = form.elements.type.onchange = () => {
-    revision++
-    output.replaceChildren()
+    clearTemplateResults()
+    paint()
   }
   label.maxLength = 60
   $('#add-label').onclick = act(() => {
     if (!label.value.trim()) throw new Error('Escribe el texto de la etiqueta.')
     regions.set(field.value, { field: field.value, mode: 'label', label: label.value.trim() })
+    renderFields()
+  })
+
+  aliases.maxLength = 310
+  $('#add-position').onclick = act(() => {
+    const labels = aliases.value.split('|').map(value => value.trim()).filter(Boolean)
+    if (!labels.length || labels.length > 5 || labels.some(value => value.length > 60)) {
+      throw new Error('Escribe hasta cinco etiquetas de 60 caracteres, separadas por |.')
+    }
+    regions.set(field.value, { field: field.value, mode: 'position', aliases: labels, direction: direction.value, zone: zone.value })
     renderFields()
   })
 
@@ -623,8 +660,7 @@ function openTemplate(item) {
     if (geometryChanged && [...regions.values()].some(region => region.mode === 'crop')) {
       adjustStatus.textContent = 'Revisa los recuadros sobre la imagen ajustada y vuelve a marcarlos si hace falta.'
     }
-    revision++
-    output.replaceChildren()
+    clearTemplateResults()
     paint()
   }
 
@@ -725,9 +761,14 @@ function openTemplate(item) {
     try {
       const result = await api('/ocr', { method: 'POST', data: payload })
       if (!form.isConnected || version !== revision) return
-      output.innerHTML = table(['Campo', 'Recorte', 'Lectura', 'Valor sugerido'], result.readings.map(reading =>
+      positionReadings = result.readings.filter(reading => reading.anchor && reading.box)
+      paint()
+      output.innerHTML = (positionReadings.length ? '<p class="helper">Borde punteado para la etiqueta y continuo para el valor.</p>' : '')
+        + table(['Campo', 'Recorte', 'Lectura', 'Valor sugerido'], result.readings.map(reading =>
         '<tr><td>' + escape(fields[reading.field]) + '</td><td data-crop="' + reading.field + '">—</td><td>'
-        + escape(reading.raw || 'Sin lectura') + '</td><td>' + escape(reading.value || 'Revisar') + '</td></tr>'), '')
+        + escape(reading.raw || 'Sin lectura') + '</td><td>' + escape(reading.value || 'Revisar')
+        + (reading.fallback ? '<p class="helper">Lectura general · Revisar</p>' : '')
+        + (reading.review ? '<p class="helper">Baja confianza · Revisar</p>' : '') + '</td></tr>'), '')
       for (const region of draft.regions.filter(region => region.mode === 'crop')) {
         const sample = document.createElement('canvas')
         const width = region.w * source.width
@@ -1029,9 +1070,15 @@ function editor(item) {
       }
       $('#ocr-text').textContent = result.text
       $('#ocr-detail').hidden = !result.text
-      const missing = result.readings?.filter(reading => !reading.value).map(reading => fields[reading.field])
-      if (missing?.length) {
-        status.textContent = 'Revisa ' + missing.join(', ') + '. Puedes corregir los datos o usar la lectura general.'
+      const missing = result.readings?.filter(reading => !reading.value).map(reading => fields[reading.field]) ?? []
+      const fallback = result.readings?.filter(reading => reading.fallback).map(reading => fields[reading.field]) ?? []
+      const review = result.readings?.filter(reading => reading.review).map(reading => fields[reading.field]) ?? []
+      const notices = []
+      if (review.length) notices.push('Revisa los valores de baja confianza: ' + review.join(', ') + '.')
+      if (missing.length) notices.push('Sin lectura en la plantilla: ' + missing.join(', ') + '.')
+      if (fallback.length) notices.push('Revisa los valores sugeridos por la lectura general: ' + fallback.join(', ') + '.')
+      if (notices.length) {
+        status.textContent = notices.join(' ')
         return
       }
       status.textContent = result.text || result.readings?.some(reading => reading.value) ? 'Revisa los datos sugeridos antes de confirmar.' : 'No se detectó texto legible. Ingresa los datos manualmente.'

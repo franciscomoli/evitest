@@ -44,15 +44,15 @@ before(async () => {
       <text x="35" y="55">NOTA DE CRÉDITO</text>
       <text x="35" y="125">FOLIO:</text><text x="195" y="125">20458</text>
       <text x="35" y="195">VENTA ORIGINAL:</text><text x="395" y="195">40971</text>
-      <text x="35" y="265">TOTAL A PAGAR: 9.990</text>
+      <text x="35" y="265">TOTAL A PAGAR:</text><text x="35" y="310">9.990</text>
     </g>
   </svg>`)).png().toBuffer()
 })
 
-function upload(field, metadata, fileField) {
+function upload(field, metadata, fileField, source = image) {
   const body = new FormData()
   body.append(field, metadata)
-  body.append(fileField, new Blob([image], { type: 'image/png' }), 'nota.png')
+  body.append(fileField, new Blob([source], { type: 'image/png' }), 'nota.png')
   return body
 }
 
@@ -89,6 +89,29 @@ test('las plantillas conservan su foto y ajustes y solo el administrador puede m
 
   const result = await editor('/ocr', 200, { method: 'POST', data: upload('templateId', id, 'adjusted') })
   assert.equal((await result.json()).fields.originalFolio, '40971')
+  const shifted = await sharp(image).extract({ left: 0, top: 0, width: 800, height: 400 })
+    .extend({ top: 50, bottom: 0, left: 0, right: 0, background: 'white' }).png().toBuffer()
+  const shiftedResult = await (await editor('/ocr', 200, {
+    method: 'POST', data: upload('templateId', id, 'adjusted', shifted)
+  })).json()
+  assert.equal(shiftedResult.fields.folio, '20458')
+  assert.equal(shiftedResult.fields.originalFolio, '40971')
+  assert.equal(shiftedResult.fields.total, '9.990')
+  assert.deepEqual(shiftedResult.readings.filter(reading => reading.fallback).map(reading => reading.field), ['folio', 'originalFolio'])
+  const positioned = { ...draft, regions: [
+    { field: 'folio', mode: 'position', aliases: ['N° BOLETA', 'FOLIO'], direction: 'right', zone: 'top' },
+    { field: 'total', mode: 'position', aliases: ['TOTAL A PAGAR'], direction: 'below', zone: 'any' }
+  ] }
+  const positionedResult = await (await admin('/ocr', 200, {
+    method: 'POST', data: upload('draft', JSON.stringify(positioned), 'adjusted')
+  })).json()
+  assert.equal(positionedResult.fields.folio, '20458')
+  assert.equal(positionedResult.fields.total, '9.990')
+  assert.ok(positionedResult.readings.every(reading =>
+    reading.anchor && reading.box && reading.box.x >= 0 && reading.box.y >= 0))
+  await admin('/ocr-templates', 400, { method: 'POST', data: {
+    ...draft, regions: [{ ...positioned.regions[0], direction: 'otro' }]
+  } })
   await editor('/ocr-templates', 403, { method: 'POST', data: draft })
   await editor(path, 403, { method: 'PUT', data: draft })
   await editor(path, 403, { method: 'DELETE' })

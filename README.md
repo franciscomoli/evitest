@@ -45,9 +45,10 @@ HTTPS_PORT=443
 ## Plantillas OCR
 
 1. Como administrador, abre **Plantillas OCR → Nueva plantilla** y selecciona **Boleta** o **Nota de crédito**.
-2. Sube una foto de prueba. Puedes rotarla y usar **Recortar y ajustar** para quitar bordes o ajustar el brillo y el contraste. Aplica estos ajustes antes de marcar los recuadros. Para los campos de posición fija, selecciona **Recuadro en la imagen** y arrastra sobre el valor. En las evidencias, recorta y orienta el documento de forma similar. Para campos que cambian de posición, selecciona **Etiqueta en el texto** y escribe el texto que precede al valor en la misma línea, como `TOTAL A PAGAR`.
-3. Usa **Probar OCR** para ver el recorte, la lectura y el valor sugerido. Puedes guardar la plantilla como borrador o marcarla disponible para el OCR de evidencias. La foto de referencia se guarda cifrada junto con los ajustes y reaparece al editar la plantilla.
-4. Al revisar una evidencia, selecciona la plantilla activa en los controles de imagen. Revisa los valores propuestos antes de confirmar. Si la foto tiene otro formato, puedes elegir **Lectura general**.
+2. Sube una foto de prueba. Puedes rotarla y usar **Recortar y ajustar** para quitar bordes o ajustar el brillo y el contraste. Aplica estos ajustes antes de marcar los recuadros. Para los campos de posición fija, selecciona **Recuadro en la imagen** y arrastra sobre el valor. En las evidencias, recorta y orienta el documento de forma similar. Para campos que cambian de posición, selecciona **Etiqueta en el texto** y escribe el texto que precede al valor, como `TOTAL A PAGAR`. Para folios, fechas, horas y totales, el valor puede aparecer a la derecha o en la línea siguiente.
+   Para folios, fechas, horas y totales también puedes elegir **Posición relativa a una etiqueta**. Configura hasta cinco etiquetas separadas por `|`, dónde está el valor y en qué zona de la foto buscar la etiqueta. Puedes editar una plantilla existente.
+3. Usa **Probar OCR** para ver el recorte, la lectura y el valor sugerido. La lectura por posición resalta la etiqueta y el valor sobre la foto. Puedes guardar la plantilla como borrador o marcarla disponible para el OCR de evidencias. La foto de referencia se guarda cifrada junto con los ajustes y reaparece al editar la plantilla.
+4. Al revisar una evidencia, selecciona la plantilla activa en los controles de imagen. Revisa los valores propuestos antes de confirmar. Si falla un recuadro y hay una única lectura general válida para ese campo, se presenta como sugerencia para revisar. Si la foto tiene otro formato, puedes elegir **Lectura general**.
 
 El Editor QA puede consultar y usar las plantillas activas. El administrador puede crear, editar y eliminar plantillas y eliminar evidencias.
 

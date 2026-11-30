@@ -95,14 +95,15 @@ test('Word incluye la imagen disponible y omite la imagen según la configuraci�
   assert.ok(!withoutImage.includes(Buffer.from('word/media/')))
 })
 
-async function ocrFixture(t, { document = '', crop, failDocument = false } = {}) {
+async function ocrFixture(t, { document = '', crop, tsv = '', failDocument = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'evitest-test-ocr-'))
   const bin = join(directory, 'ocr-fixture.cjs')
   t.after(() => rm(directory, { recursive: true, force: true }))
   await writeFile(bin, `#!/usr/bin/env node
 const cropMode = process.argv.at(-1) === '7'
 if (cropMode ? ${crop === undefined} : ${failDocument}) process.exit(1)
-process.stdout.write(cropMode ? ${JSON.stringify(crop ?? '')} : ${JSON.stringify(document)})
+process.stdout.write(process.argv.at(-1) === 'tsv' ? ${JSON.stringify(tsv)}
+  : cropMode ? ${JSON.stringify(crop ?? '')} : ${JSON.stringify(document)})
 `, { mode: 0o700 })
   const previousBin = process.env.OCR_BIN
   const previousLang = process.env.OCR_LANG
@@ -134,7 +135,7 @@ test('el OCR por plantilla combina recuadros y etiquetas y devuelve campos sin l
   assert.ok(result.text.includes('[dato oculto]'))
 })
 
-test('un recuadro fallido deja el campo vacío y conserva los demás resultados del OCR', async t => {
+test('un recuadro fallido conserva una lectura general inequívoca y la marca para revisión', async t => {
   const image = await ocrFixture(t, { document: 'BOLETA\nFolio: 900\nFecha: 29/2/2025\nTotal: $500' })
   const result = await recognize(image, { type: 'Boleta', regions: [
     { field: 'folio', mode: 'crop', x: .1, y: .1, w: .5, h: .5 },
@@ -142,7 +143,7 @@ test('un recuadro fallido deja el campo vacío y conserva los demás resultados 
   ] })
   assert.equal(result.fields.total, '500')
   assert.deepEqual(result.readings, [
-    { field: 'folio', raw: '', value: '' },
+    { field: 'folio', raw: '', value: '900', fallback: true },
     { field: 'date', raw: '29/2/2025', value: '' }
   ])
 })
@@ -180,4 +181,44 @@ test('las etiquetas recuperan montos y rechazan fechas fuera del rango admitido 
   assert.equal(fields.fields.total, '9.990')
   assert.equal(fields.fields.date, '')
   assert.equal(fields.fields.store, '')
+})
+
+test('las etiquetas toleran tildes y espacios y leen un total en la línea siguiente', async t => {
+  const image = await ocrFixture(t, { document: 'FÓLIO   ORIGINAL: 40971\nTOTAL  A PAGAR:\n$9.990' })
+  const result = await recognize(image, { type: 'Nota de crédito', regions: [
+    { field: 'originalFolio', mode: 'label', label: 'folio original' },
+    { field: 'total', mode: 'label', label: 'total a pagar' }
+  ] })
+  assert.equal(result.fields.originalFolio, '40971')
+  assert.equal(result.fields.total, '9.990')
+})
+
+test('un recuadro sin lectura no sugiere un folio general ambiguo', async t => {
+  const image = await ocrFixture(t, { document: 'BOLETA\nFolio: 900\nFolio: 901' })
+  const result = await recognize(image, { type: 'Boleta', regions: [
+    { field: 'folio', mode: 'crop', x: .1, y: .1, w: .5, h: .5 }
+  ] })
+  assert.deepEqual(result.readings, [{ field: 'folio', raw: '', value: '' }])
+})
+
+test('la búsqueda por posición ignora SUBTOTAL, marca baja confianza y rechaza un empate', async t => {
+  const tsv = [
+    [1, 1, 1, 1, 3, 9, 5, 98, 'SUBTOTAL:'],
+    [1, 1, 2, 20, 3, 8, 5, 98, '1.000'],
+    [1, 2, 1, 1, 10, 9, 5, 98, 'TOTAL:'],
+    [1, 2, 2, 20, 10, 8, 5, 61, '9.990'],
+    [1, 3, 1, 1, 20, 9, 5, 98, 'FOLIO:'],
+    [1, 3, 2, 20, 20, 8, 5, 95, '20458'],
+    [1, 4, 1, 1, 26, 9, 4, 98, 'FOLIO:'],
+    [1, 4, 2, 20, 26, 8, 4, 95, '20955']
+  ].map(([block, ...row]) => [5, 1, block, 1, ...row].join('\t')).join('\n')
+  const image = await ocrFixture(t, { tsv })
+  const result = await recognize(image, { type: 'Boleta', regions: [
+    { field: 'total', mode: 'position', aliases: ['TOTAL'], direction: 'right', zone: 'any' },
+    { field: 'folio', mode: 'position', aliases: ['FOLIO'], direction: 'right', zone: 'any' }
+  ] })
+  assert.equal(result.fields.total, '9.990')
+  assert.equal(result.readings[0].review, true)
+  assert.equal(result.readings[0].box.x, .5)
+  assert.equal(result.fields.folio, '')
 })
