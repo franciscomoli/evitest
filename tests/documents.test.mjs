@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import ExcelJS from 'exceljs'
+import sharp from 'sharp'
+import { exportImage, extract, makeReport, recognizableImage, recognize, scrub } from '../backend/documents.js'
+
+test('distingue el folio de la nota de crédito del folio de la venta original', () => {
+  const fields = extract('NOTA DE CRÉDITO\nFolio de venta original: 40971\nFolio: 20458\nFecha: 3/5/2026 13:07\nTotal: $9.990')
+  assert.equal(fields.type, 'Nota de crédito')
+  assert.equal(fields.folio, '20458')
+  assert.equal(fields.originalFolio, '40971')
+  assert.equal(fields.date, '2026-05-03')
+  assert.equal(fields.time, '13:07')
+  assert.equal(fields.total, '9.990')
+})
+
+test('una referencia de venta sola no se asigna como folio del documento', () => {
+  const fields = extract('NOTA DE CRÉDITO\nFolio de venta original: 40971')
+  assert.equal(fields.folio, '')
+  assert.equal(fields.originalFolio, '40971')
+  assert.equal(fields.total, '')
+})
+
+test('acepta los prefijos de folio de boletas y comprobantes', () => {
+  assert.equal(extract('BOLETA N°20458').folio, '20458')
+  assert.equal(extract('COMPROBANTE No. 20458').folio, '20458')
+})
+
+test('reconoce tipos de documento y deja vacíos los campos ausentes', () => {
+  assert.equal(extract('BOLETA ELECTRÓNICA').type, 'Boleta')
+  assert.equal(extract('COMPROBANTE DE PAGO').type, 'Comprobante de pago')
+  assert.deepEqual(extract(''), {
+    type: 'Otro', folio: '', date: '', time: '', total: '', store: '', terminal: '', payment: '', originalFolio: ''
+  })
+})
+
+test('oculta números largos con separadores antes de devolver texto o campos', () => {
+  assert.equal(scrub('Tarjeta 4111 1111-1111.1111 / folio 20458'), 'Tarjeta [dato oculto] / folio 20458')
+  assert.equal(extract('Folio: 1234567890123').folio, '')
+})
+
+test('valida imágenes y convierte PNG a JPEG para el OCR', async () => {
+  const png = await sharp({
+    create: { width: 25, height: 10, channels: 4, background: '#00000000' }
+  }).png().toBuffer()
+  const { mime, jpeg } = await recognizableImage(png)
+  assert.equal(mime, 'image/png')
+  const { width, height, format } = await sharp(jpeg).metadata()
+  assert.deepEqual({ width, height, format }, { width: 25, height: 10, format: 'jpeg' })
+  await assert.rejects(recognizableImage(Buffer.from('archivo inválido')), /JPG, PNG o WebP/)
+})
+
+test('acepta formatos JPEG y WebP de una sola imagen', async () => {
+  const options = { create: { width: 12, height: 10, channels: 3, background: 'white' } }
+  for (const format of ['jpeg', 'webp']) {
+    const buffer = await sharp(options).toFormat(format).toBuffer()
+    assert.equal((await recognizableImage(buffer)).mime, 'image/' + format)
+  }
+})
+
+test('aplica la máscara de privacidad solo sobre el área elegida al exportar', async () => {
+  const original = await sharp({
+    create: { width: 100, height: 100, channels: 3, background: '#ffffff' }
+  }).png().toBuffer()
+  const result = await exportImage(original, [{ x: .25, y: .25, w: .5, h: .5 }])
+  const { data, info } = await sharp(result.data).raw().toBuffer({ resolveWithObject: true })
+  const pixel = (x, y) => data[(y * info.width + x) * info.channels]
+  assert.ok(pixel(50, 50) < 15)
+  assert.ok(pixel(5, 5) > 240)
+})
+
+test('el Excel agrupa por caso, conserva el folio y enlaza la evidencia', async () => {
+  const rows = [{ id: 'pos-1', name: 'Venta', caseId: 'Caja/01', folio: '00204' }]
+  const file = await makeReport(rows, 'xlsx', 'caseId', 'https://evitest.test', () => assert.fail('Excel no solicita imágenes'))
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(file)
+  const sheet = workbook.getWorksheet(1)
+  assert.equal(sheet.name, '1 Caja 01')
+  const headers = sheet.getRow(1).values
+  assert.equal(sheet.getRow(2).getCell(headers.indexOf('Folio')).value, '00204')
+  assert.deepEqual(sheet.getRow(2).getCell(headers.indexOf('Evidencia')).value, {
+    text: 'Abrir evidencia', hyperlink: 'https://evitest.test/?evidence=pos-1'
+  })
+})
+
+test('Word incluye la imagen disponible y omite la imagen según la configuración de privacidad', async () => {
+  const rows = [{ id: 'pos-1', name: 'Venta', caseId: 'TC-01', folio: '204' }]
+  const source = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'white' } }).jpeg().toBuffer()
+  const withImage = await makeReport(rows, 'docx', 'caseId', 'https://evitest.test', () => exportImage(source, []))
+  const withoutImage = await makeReport(rows, 'docx', 'caseId', 'https://evitest.test', () => null)
+  assert.ok(withImage.includes(Buffer.from('word/media/')))
+  assert.ok(!withoutImage.includes(Buffer.from('word/media/')))
+})
+
+async function ocrFixture(t, { document = '', crop, failDocument = false } = {}) {
+  const directory = await mkdtemp(join(tmpdir(), 'evitest-test-ocr-'))
+  const bin = join(directory, 'ocr-fixture.cjs')
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  await writeFile(bin, `#!/usr/bin/env node
+const cropMode = process.argv.at(-1) === '7'
+if (cropMode ? ${crop === undefined} : ${failDocument}) process.exit(1)
+process.stdout.write(cropMode ? ${JSON.stringify(crop ?? '')} : ${JSON.stringify(document)})
+`, { mode: 0o700 })
+  const previousBin = process.env.OCR_BIN
+  const previousLang = process.env.OCR_LANG
+  process.env.OCR_BIN = bin
+  process.env.OCR_LANG = 'spa'
+  t.after(() => {
+    if (previousBin === undefined) delete process.env.OCR_BIN
+    else process.env.OCR_BIN = previousBin
+    if (previousLang === undefined) delete process.env.OCR_LANG
+    else process.env.OCR_LANG = previousLang
+  })
+  return sharp({ create: { width: 40, height: 30, channels: 3, background: 'white' } }).jpeg().toBuffer()
+}
+
+test('el OCR por plantilla combina recuadros y etiquetas y devuelve campos sin lectura', async t => {
+  const image = await ocrFixture(t, {
+    document: 'BOLETA\nFolio: 900\nFECHA: 29/2/2024\nHora: 13:05:57\nTotal: $500\nTOTAL: $400\nTienda: Centro\nCAJA: 4111 1111 1111 1111\nORIGINALIDAD: 555',
+    crop: '00204'
+  })
+  const result = await recognize(image, { type: 'Nota de crédito', regions: [
+    { field: 'folio', mode: 'crop', x: .75, y: .6, w: .25, h: .4 },
+    ...Object.entries({ date: 'fecha', time: 'hora', total: 'total', store: 'tienda', terminal: 'caja', originalFolio: 'original' })
+      .map(([field, label]) => ({ field, mode: 'label', label }))
+  ] })
+  assert.equal(result.fields.type, 'Nota de crédito')
+  assert.deepEqual(Object.fromEntries(result.readings.map(({ field, value }) => [field, value])), {
+    folio: '00204', date: '2024-02-29', time: '13:05', total: '', store: 'Centro', terminal: '', originalFolio: ''
+  })
+  assert.ok(result.text.includes('[dato oculto]'))
+})
+
+test('un recuadro fallido deja el campo vacío y conserva los demás resultados del OCR', async t => {
+  const image = await ocrFixture(t, { document: 'BOLETA\nFolio: 900\nFecha: 29/2/2025\nTotal: $500' })
+  const result = await recognize(image, { type: 'Boleta', regions: [
+    { field: 'folio', mode: 'crop', x: .1, y: .1, w: .5, h: .5 },
+    { field: 'date', mode: 'label', label: 'fecha' }
+  ] })
+  assert.equal(result.fields.total, '500')
+  assert.deepEqual(result.readings, [
+    { field: 'folio', raw: '', value: '' },
+    { field: 'date', raw: '29/2/2025', value: '' }
+  ])
+})
+
+test('el OCR limita las lecturas simultáneas y libera capacidad tras un fallo del proceso', async t => {
+  const image = await ocrFixture(t, { failDocument: true })
+  const first = recognize(image)
+  const second = recognize(image)
+  const failures = Promise.allSettled([first, second])
+  await assert.rejects(recognize(image), /OCR está ocupado/)
+  for (const failure of await failures) {
+    assert.equal(failure.status, 'rejected')
+    assert.equal(failure.reason.code, 1)
+  }
+  await assert.rejects(recognize(image), { code: 1 })
+})
+
+test('el modo general produce texto y campos sin necesitar una plantilla', async t => {
+  const image = await ocrFixture(t, { document: 'BOLETA\nFolio: 00204' })
+  const result = await recognize(image)
+  assert.equal(result.fields.folio, '00204')
+  assert.equal(result.text, 'BOLETA\nFolio: 00204')
+  assert.equal(result.readings, undefined)
+})
+
+test('las etiquetas recuperan montos y rechazan fechas fuera del rango admitido y texto demasiado largo', async t => {
+  const image = await ocrFixture(t, {
+    document: 'Total a pagar: $9.990\nFecha: 0999-01-01\nTienda: ' + 'A'.repeat(121)
+  })
+  const fields = await recognize(image, { type: 'Boleta', regions: [
+    { field: 'total', mode: 'label', label: 'total a pagar' },
+    { field: 'date', mode: 'label', label: 'fecha' },
+    { field: 'store', mode: 'label', label: 'tienda' }
+  ] })
+  assert.equal(fields.fields.total, '9.990')
+  assert.equal(fields.fields.date, '')
+  assert.equal(fields.fields.store, '')
+})

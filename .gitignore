@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+node_modules/
+*.log
+deploy/certs/
+compose.override.yaml
+
+evitest-local-ca.crt

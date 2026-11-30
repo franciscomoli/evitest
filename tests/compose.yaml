@@ -1,0 +1,58 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: evitest_functional
+      MYSQL_USER: evitest_test
+      MYSQL_PASSWORD: isolated-test-password
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'mysql -h 127.0.0.1 -u "$$MYSQL_USER" -p"$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null 2>&1']
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  api:
+    build: &api-build
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    environment:
+      DB_HOST: db
+      DB_NAME: evitest_functional
+      DB_USER: evitest_test
+      DB_PASSWORD: isolated-test-password
+      DATA_KEY: 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233'
+      DEMO_MODE: "1"
+      PUBLIC_ORIGIN: http://api:8787
+    volumes:
+      - ../frontend:/app/frontend:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+  tests:
+    build: *api-build
+    environment:
+      TEST_ORIGIN: http://api:8787
+    volumes:
+      - .:/app/tests:ro
+    command: [node, --test, tests/functional.test.mjs]
+    depends_on:
+      api:
+        condition: service_healthy
+  browser:
+    build:
+      context: .
+      dockerfile: browser.Dockerfile
+    environment:
+      TEST_ORIGIN: http://api:8787
+    volumes:
+      - .:/tests:ro
+    depends_on:
+      api:
+        condition: service_healthy
