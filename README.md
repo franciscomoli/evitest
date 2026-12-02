@@ -10,11 +10,13 @@ Requisitos: Docker con Compose y el puerto local 8787 disponible. Si ya existe u
 cp -n .env.example .env
 # Genera la clave y copia la salida al campo DATA_KEY de .env.
 openssl rand -hex 32
-docker compose --profile demo-db up --build -d
+docker compose --profile demo-db up --build -d --wait
 docker compose logs -f api
 ```
 
-Abre [http://localhost:8787](http://localhost:8787). Datos de acceso de la demo:
+Abre [http://localhost:8787](http://localhost:8787) si usas la configuración de ejemplo. Con una configuración existente, abre la URL de `PUBLIC_ORIGIN`. La API ofrece `/api/health` para comprobar la conexión a la base.
+
+Credenciales de la demo
 
 | Campo | Valor |
 | --- | --- |
@@ -22,6 +24,26 @@ Abre [http://localhost:8787](http://localhost:8787). Datos de acceso de la demo:
 | Contraseña | `EvitestDemo2026!` |
 
 La carga inicial agrega una venta con débito y su nota de crédito al proyecto **POS Retail**, ciclo **Regresión POS**, caso **TC-002**, variante **P04-A**, ejecución **1**. La demo usa un volumen MySQL persistente. `docker compose --profile demo-db stop` detiene los servicios conservando los datos. El archivo `.env` contiene secretos y se mantiene fuera de Git.
+
+## Alternar entre MySQL local y QA en Hostinger
+
+| Entorno | Archivo con credenciales | Iniciar | Detener |
+| --- | --- | --- | --- |
+| Local con MySQL en Docker | `.env` | `docker compose --profile demo-db up --build -d --wait` | `docker compose --profile demo-db stop` |
+| QA con base en Hostinger | `.env.qa` | `docker compose --env-file .env.qa up --build -d --wait` | `docker compose --env-file .env.qa stop` |
+
+1. Si todavía no tienes `.env.qa`, cópialo de [`.env.qa.example`](.env.qa.example) con `cp -n .env.qa.example .env.qa`. Completa `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD` con los datos de hPanel. Usa comillas simples para contraseñas con `$` o `#`. Ambos archivos de credenciales están excluidos de Git.
+2. En hPanel, abre la base y agrega la IP pública de tu conexión en **Conexiones externas → Permitir IP**. Usa el hostname que muestra ese cuadro y el puerto de la conexión, normalmente 3306. QA trae `DB_TLS=1` para verificar el certificado del servidor. Si la base usa una CA propia, móntala en la API y configura `DB_TLS_CA_FILE` como en la sección de despliegue. [Acceso remoto a MySQL en Hostinger](https://www.hostinger.com/support/1583546-how-to-set-up-remote-mysql-access-in-hostinger/)
+3. Para una base QA nueva, importa primero [backend/schema.sql](backend/schema.sql) en phpMyAdmin, genera un `DATA_KEY` con `openssl rand -hex 32` y configura `ADMIN_EMAIL` y `ADMIN_PASSWORD` para crear el primer administrador. QA usa `DB_INIT=0` y `DEMO_MODE=0`. Si la base ya contiene datos cifrados de EviTest, usa su `DATA_KEY` original.
+4. Inicia QA y abre [http://localhost:8788](http://localhost:8788). El proyecto `evitest-qa` usa un puerto distinto del entorno local, conserva sus contenedores separados y se conecta directamente a Hostinger. Cambiar de entorno selecciona otra base. Copiar evidencias, usuarios y plantillas requiere una migración aparte.
+
+### Importar los usuarios locales en phpMyAdmin
+
+Si tienes un archivo SQL combinado de EviTest con el esquema y los usuarios, selecciona la base QA en phpMyAdmin y abre **Importar**. El archivo crea las tablas y agrega las cuentas que falten. Conserva el ID, correo, rol, estado y hash de la contraseña de cada cuenta local. Las cuentas existentes en QA se conservan en caso de coincidencia de ID o correo. La importación solo incluye usuarios, por lo que cada cuenta debe iniciar una sesión nueva.
+
+El SQL combinado contiene hashes de contraseñas. Guárdalo en `private-exports/`, que está excluido de Git y del contexto de compilación de Docker. Compártelo solo con quien administra la base. Los usuarios importados pueden usar sus contraseñas locales. Configura aparte `DATA_KEY` para que EviTest pueda cifrar y leer los datos de esa base.
+
+Los planes Web y Cloud de Hostinger usan MariaDB. La aplicación contempla sus diferencias con MySQL al leer columnas JSON y guardar fotos de referencia de las plantillas. [Motor de base de datos de Hostinger](https://www.hostinger.com/support/1583226-which-database-management-system-is-used-at-hostinger/)
 
 ## Probar desde celular y computador
 
@@ -37,20 +59,28 @@ HTTPS_PORT=443
 
 1. Ejecuta nuevamente `docker compose --profile demo-db up -d`. Permite conexiones locales al puerto 443 en el firewall si hace falta.
 2. Caddy genera una CA local. Exporta **solo el certificado raíz público** con `docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./evitest-local-ca.crt`. Instálalo y confía en él en los dispositivos de prueba. En iOS, después de instalar el perfil, activa la confianza total en Ajustes → General → Información → Ajustes de confianza de certificados. En Android, la opción suele estar en Seguridad → Instalar certificado → Certificado de CA. La ubicación depende del fabricante y las políticas del dispositivo. Retira la CA de los dispositivos al terminar.
-3. Abre exactamente la URL HTTPS configurada en ambos dispositivos. Si el equipo está gestionado y no admite una CA local, usa el despliegue con DNS público descrito más abajo. Para probar solo la carga en una red privada con datos ficticios, puedes usar `SITE_ADDRESS=:80`, `HTTP_PORT=8787` y `PUBLIC_ORIGIN=http://192.168.1.50:8787`. El permiso de cámara web depende de un contexto seguro y un certificado confiable. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
+3. Abre exactamente la URL HTTPS configurada en ambos dispositivos. Si el equipo está gestionado y no admite una CA local, usa el despliegue con DNS público descrito más abajo. Para probar solo la carga en una red privada con datos ficticios, puedes usar `SITE_ADDRESS=:80`, `BIND_ADDRESS=192.168.1.50`, `HTTP_PORT=8787` y `PUBLIC_ORIGIN=http://192.168.1.50:8787`. Sustituye la IP por la de tu equipo y permite el puerto en el firewall si hace falta. El permiso de cámara web depende de un contexto seguro y un certificado confiable. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
 4. En el celular, inicia sesión y elige **Nueva evidencia → Usar cámara**. Toma la foto o elige **Subir imagen**. Puedes repetir la foto, rotarla, recortarla y ajustar brillo y contraste. Ejecuta **Leer texto con OCR** y corrige el folio. Introduce un nombre, proyecto, ciclo, caso `TC-002`, variante `P04-A`, y guarda como pendiente o confirmada. Usa el número de ejecución **1** para asociarla con los datos de ejemplo.
 5. En el computador, inicia sesión con el mismo usuario, busca el folio corregido y selecciona la evidencia. Exporta a Excel y luego a Word. En Word selecciona **Incluir imágenes revisadas**, o marca al menos una zona sensible en cada imagen que quieras incluir con la opción predeterminada. Abre el DOCX sin conexión y verifica la imagen. En Excel, **Abrir evidencia** te lleva a una vista que requiere sesión.
 6. Repite con una foto borrosa o cámara bloqueada. Puedes subir un JPG, PNG o WebP y editar los campos manualmente. La bandeja permite reabrir pendientes y el elemento **Editar desde el original** permite volver a ajustar la foto.
 
 ## Plantillas OCR
 
-1. Como administrador, abre **Plantillas OCR → Nueva plantilla** y selecciona **Boleta** o **Nota de crédito**.
-2. Sube una foto de prueba. Puedes rotarla y usar **Recortar y ajustar** para quitar bordes o ajustar el brillo y el contraste. Aplica estos ajustes antes de marcar los recuadros. Para los campos de posición fija, selecciona **Recuadro en la imagen** y arrastra sobre el valor. En las evidencias, recorta y orienta el documento de forma similar. Para campos que cambian de posición, selecciona **Etiqueta en el texto** y escribe el texto que precede al valor, como `TOTAL A PAGAR`. Para folios, fechas, horas y totales, el valor puede aparecer a la derecha o en la línea siguiente.
-   Para folios, fechas, horas y totales también puedes elegir **Posición relativa a una etiqueta**. Configura hasta cinco etiquetas separadas por `|`, dónde está el valor y en qué zona de la foto buscar la etiqueta. Puedes editar una plantilla existente.
-3. Usa **Probar OCR** para ver el recorte, la lectura y el valor sugerido. La lectura por posición resalta la etiqueta y el valor sobre la foto. Puedes guardar la plantilla como borrador o marcarla disponible para el OCR de evidencias. La foto de referencia se guarda cifrada junto con los ajustes y reaparece al editar la plantilla.
-4. Al revisar una evidencia, selecciona la plantilla activa en los controles de imagen. Revisa los valores propuestos antes de confirmar. Si falla un recuadro y hay una única lectura general válida para ese campo, se presenta como sugerencia para revisar. Si la foto tiene otro formato, puedes elegir **Lectura general**.
+1. Como administrador, abre **Plantillas OCR** y elige **Nueva plantilla** o **Editar**. Selecciona **Boleta** o **Nota de crédito**.
+2. Sube una foto de prueba. Usa la rotación y **Recortar y ajustar** para recortar bordes y ajustar brillo y contraste antes de marcar zonas. Al editar una plantilla, la foto guardada reaparece con sus ajustes. Las plantillas guardadas antes de que existiera esta función necesitan que vuelvas a subir la foto una vez.
+3. Configura el método de cada campo con la tabla de abajo. Puedes combinar métodos en una misma plantilla.
+4. Pulsa **Probar OCR** y revisa los valores antes de guardar. Para la lectura por posición, la foto muestra un borde punteado sobre la etiqueta y continuo sobre el valor elegido. La plantilla se puede guardar como borrador o activar para usarla en evidencias.
+5. En la evidencia, selecciona la plantilla activa en los controles de imagen. Puedes elegir **Lectura general** si la foto corresponde a otro formato. Revisa las sugerencias antes de confirmar.
 
-El Editor QA puede consultar y usar las plantillas activas. El administrador puede crear, editar y eliminar plantillas y eliminar evidencias.
+| Método | Cuándo usarlo | Cómo configurarlo |
+| --- | --- | --- |
+| **Recuadro en la imagen** | El valor ocupa un lugar fijo y el encuadre es similar entre fotos. | Arrastra sobre el valor. Si falla el recuadro, se puede sugerir una lectura general única y válida, marcada para revisión. |
+| **Etiqueta en el texto** | El valor acompaña de forma consistente a una etiqueta. | Escribe el texto, como `TOTAL A PAGAR`. Para folios, fechas, horas y totales, el valor puede estar en la misma línea o en la siguiente. |
+| **Posición relativa a una etiqueta** | Cambia el encuadre o el texto se imprime en columnas. | Configura hasta cinco etiquetas separadas por `\|`, elige si el valor está a la derecha o debajo e indica la zona de búsqueda. Se aplica a folios, fechas, horas y totales. |
+
+Por ejemplo, para una boleta puedes buscar el **Folio** con `FOLIO | N° BOLETA` en el **Encabezado**, a la derecha de la etiqueta. Para **Total**, prueba `TOTAL A PAGAR | TOTAL VENTA` y elige la dirección según cómo lo imprima tu POS. Los candidatos ambiguos quedan sin sugerencia y las lecturas de baja confianza se marcan para revisión.
+
+El administrador puede crear, editar, activar y eliminar plantillas. La eliminación pide confirmación, borra la foto de referencia asociada y queda en auditoría. El Editor QA puede consultar y usar las plantillas activas desde las evidencias. La foto de referencia se guarda cifrada.
 
 En una instalación existente con `DB_INIT=0`, aplica la creación de las tablas `qa_ocr_templates` y `qa_ocr_template_images` de `backend/schema.sql` con el usuario de migraciones. Concede al usuario de la aplicación permisos `SELECT`, `INSERT` y `UPDATE` sobre ambas tablas y `DELETE` sobre `qa_ocr_templates`.
 
@@ -60,7 +90,7 @@ En una instalación existente con `DB_INIT=0`, aplica la creación de las tablas
 | --- | --- |
 | Frontend | HTML, CSS y JavaScript sin compilación en `frontend/`. Cámara, edición en Canvas y vista responsive. |
 | Backend | Node.js 24 LTS y Express en `backend/`. API JSON y cargas multipart, validación de imágenes con Sharp. |
-| Persistencia | MySQL 8 con sesión, evidencias, archivos de reporte, notificaciones y auditoría. Las tablas tienen prefijo `qa_`. |
+| Persistencia | MySQL 8 en local o MariaDB compatible en QA, con sesión, evidencias, archivos de reporte, notificaciones y auditoría. Las tablas tienen prefijo `qa_`. |
 | OCR | Tesseract con modelo español en el contenedor API. Lectura bajo demanda y heurísticas POS. |
 | Reportes | ExcelJS para XLSX y docx para DOCX. El enlace lleva a la aplicación y las imágenes de Word quedan incrustadas. |
 | HTTPS | Caddy sirve el frontend y reenvía `/api` al backend. Comparten un origen y pueden ejecutarse como procesos o contenedores separados. |
@@ -84,7 +114,7 @@ services:
       - ./deploy/certs/mysql-ca.pem:/run/certs/mysql-ca.pem:ro
 ```
 
-Define `DB_TLS_CA_FILE=/run/certs/mysql-ca.pem` en `.env`. Caddy termina el TLS del navegador y se comunica con la API por la red privada de Compose. Solo Caddy publica puertos en el equipo anfitrión.
+Define `DB_TLS_CA_FILE=/run/certs/mysql-ca.pem` en el archivo del entorno correspondiente (`.env` o `.env.qa`). Caddy termina el TLS del navegador y se comunica con la API por la red privada de Compose. Solo Caddy publica puertos en el equipo anfitrión.
 
 Para desarrollo sin Caddy, instala Node.js 24, ejecuta `npm ci`, conecta el MySQL local con `DB_HOST=127.0.0.1` y ejecuta `npm run dev`. Express sirve el frontend local y la API en el mismo puerto. Instala Tesseract y el idioma español para habilitar OCR fuera del contenedor. Valida la sintaxis con `npm run check`.
 
@@ -107,7 +137,8 @@ Si ya tienes un servidor con HTTPS y MySQL, puedes usarlo. Para un piloto con My
 
 - `npm test` ejecuta las pruebas unitarias de extracción OCR, validación de imágenes, máscaras de privacidad y contenido de reportes. Requiere Node.js 24 y las dependencias instaladas con `npm ci`.
 - `npm run test:coverage` mide líneas, ramas y funciones de `backend/documents.js` durante las pruebas unitarias.
-- `npm run test:functional` comprueba la API con MySQL y Tesseract reales en Docker Compose. Cubre el OCR por zonas y etiquetas, las fotos de referencia, los permisos, el flujo de evidencias, las descargas de reportes y la administración de cuentas. También ejecuta Chromium sin interfaz gráfica para comprobar el formulario de creación de usuarios y las vistas de Administrador, Editor QA y Lector. Usa una base temporal aislada y retira sus contenedores al terminar.
+- `npm run test:functional` comprueba la API con MySQL y Tesseract reales en Docker Compose. Cubre el OCR por recuadros, etiquetas y posición relativa, las fotos de referencia, los permisos, el flujo de evidencias, las descargas de reportes y la administración de cuentas. También ejecuta Chromium sin interfaz gráfica para comprobar el formulario de creación de usuarios y las vistas de Administrador, Editor QA y Lector. Usa una base temporal aislada y retira sus contenedores al terminar.
+- `TEST_DB_IMAGE=mariadb:11.4 npm run test:functional` repite la suite funcional contra MariaDB para verificar compatibilidad con QA. El resultado de cobertura unitaria corresponde al módulo de documentos.
 
 ## Chequeos de seguridad
 
@@ -118,3 +149,7 @@ Si ya tienes un servidor con HTTPS y MySQL, puedes usarlo. Para un piloto con My
 ## Integración continua en GitHub
 
 GitHub Actions ejecuta el workflow [CI](.github/workflows/ci.yml) en cada push, pull request y ejecución manual. Los cuatro trabajos verifican sintaxis y cobertura unitaria, pruebas funcionales con Docker y Chromium, dependencias y análisis estático con Semgrep, y secretos en el historial Git. Gitleaks oculta los valores encontrados en el registro. El workflow usa permisos de lectura y las pruebas funcionales usan una base de datos temporal con credenciales de prueba.
+
+## Mantenimiento del README
+
+Actualiza este README en el mismo cambio cuando se modifiquen comandos, variables de entorno, pasos de instalación o migración, permisos, flujos de usuario o verificaciones del pipeline. Usa valores de ejemplo para documentar credenciales y claves.

@@ -19,11 +19,18 @@ services:
     build:
       context: .
       dockerfile: deploy/api.Dockerfile
-    env_file: .env
+    env_file: ${EVITEST_ENV_FILE:-.env}
     environment:
       PORT: 8080
       SERVE_FRONTEND: "0"
       TRUST_PROXY: "1"
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/api/health').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      start_interval: 2s
+      retries: 5
     restart: unless-stopped
   web:
     build:

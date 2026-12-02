@@ -81,10 +81,12 @@ test('las plantillas conservan su foto y ajustes y solo el administrador puede m
   await editor('/ocr', 403, { method: 'POST', data: sample })
   await admin('/ocr-templates', 400, { method: 'POST', data: { ...draft, regions: [draft.regions[0], draft.regions[0]] } })
 
-  await admin(path, 200, { method: 'PUT', data: { ...draft, active: true } })
+  const updatedAdjustments = { ...adjustments, angle: -90 }
+  await admin(path, 200, { method: 'PUT', data: upload('template',
+    JSON.stringify({ ...draft, active: true, adjustments: updatedAdjustments }), 'reference') })
   assert.ok(await hasTemplate(editor))
   const reference = await editor(imagePath)
-  assert.deepEqual(JSON.parse(reference.headers.get('x-image-adjustments')), adjustments)
+  assert.deepEqual(JSON.parse(reference.headers.get('x-image-adjustments')), updatedAdjustments)
   assert.deepEqual(Buffer.from(await reference.arrayBuffer()), image)
 
   const result = await editor('/ocr', 200, { method: 'POST', data: upload('templateId', id, 'adjusted') })

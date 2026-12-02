@@ -20,11 +20,15 @@ if (production && origin.protocol !== 'https:') throw new Error('PUBLIC_ORIGIN r
 const secureCookie = origin.protocol === 'https:'
 const cookieName = secureCookie ? '__Host-evitest' : 'evitest'
 const cookie = { httpOnly: true, secure: secureCookie, sameSite: 'strict', path: '/' }
+const dbTls = env.DB_TLS === '1' || Boolean(env.DB_TLS_CA_FILE)
 const pool = mysql.createPool({
   host: env.DB_HOST || '127.0.0.1', port: Number(env.DB_PORT || 3306),
   database: env.DB_NAME || 'evitest', user: env.DB_USER || 'evitest', password: env.DB_PASSWORD,
   connectionLimit: 6, dateStrings: true, timezone: 'Z',
-  ...(env.DB_TLS_CA_FILE ? { ssl: { ca: await readFile(env.DB_TLS_CA_FILE), rejectUnauthorized: true, verifyIdentity: true } } : {})
+  ...(dbTls ? { ssl: {
+    ...(env.DB_TLS_CA_FILE ? { ca: await readFile(env.DB_TLS_CA_FILE) } : {}),
+    rejectUnauthorized: true, verifyIdentity: true
+  } } : {})
 })
 
 const authTagLength = 16
@@ -287,10 +291,12 @@ function validateTemplate(body) {
   return { name, type, regions: clean, active }
 }
 
+const readDatabaseJson = value => typeof value === 'string' ? JSON.parse(value) : value
+
 app.get('/api/ocr-templates', edit, async (req, res) => {
   const [rows] = await pool.query(`SELECT id, name, document_type AS type, regions, active
     FROM qa_ocr_templates ${req.user.role === 'admin' ? '' : 'WHERE active = TRUE'} ORDER BY name, id`)
-  res.json(rows.map(row => ({ ...row, active: Boolean(row.active) })))
+  res.json(rows.map(row => ({ ...row, regions: readDatabaseJson(row.regions), active: Boolean(row.active) })))
 })
 
 app.get('/api/ocr-templates/:id/image', edit, async (req, res) => {
@@ -302,7 +308,7 @@ app.get('/api/ocr-templates/:id/image', edit, async (req, res) => {
      WHERE ref.template_id=? ${req.user.role === 'admin' ? '' : 'AND template.active=TRUE'}`, [id])
   if (!reference) fail(404, 'Imagen de referencia no encontrada.')
   await audit(pool, req.user.id, 'ocr.template.image.viewed', id)
-  res.set('X-Image-Adjustments', JSON.stringify(reference.adjustments))
+  res.set('X-Image-Adjustments', JSON.stringify(readDatabaseJson(reference.adjustments)))
   res.type(reference.mime).send(open(reference.image, id + ':ocr-template-image'))
 })
 
@@ -341,8 +347,8 @@ async function saveTemplate(req, res) {
     if (reference) {
       const image = seal(req.file.buffer, id + ':ocr-template-image')
       await db.execute(`INSERT INTO qa_ocr_template_images (template_id, image, mime, adjustments)
-        VALUES (?,?,?,?) AS incoming
-        ON DUPLICATE KEY UPDATE image=incoming.image, mime=incoming.mime, adjustments=incoming.adjustments`,
+        VALUES (?,?,?,?)
+        ON DUPLICATE KEY UPDATE image=VALUES(image), mime=VALUES(mime), adjustments=VALUES(adjustments)`,
       [id, image, reference.mime, JSON.stringify(settings)])
     }
     await audit(db, req.user.id, updating ? 'ocr.template.updated' : 'ocr.template.created', id)
@@ -377,7 +383,7 @@ app.post('/api/ocr', edit, throttle(25, 5), upload.single('adjusted'), async (re
     if (!uuid(id)) fail(400, 'Plantilla inválida.')
     const [[row]] = await pool.execute('SELECT document_type AS type, regions FROM qa_ocr_templates WHERE id=? AND active=TRUE', [id])
     if (!row) fail(404, 'Esta plantilla ya no está activa. Puedes usar la lectura general.')
-    template = row
+    template = { ...row, regions: readDatabaseJson(row.regions) }
   }
   const image = await prepare(req.file.buffer)
   try {
