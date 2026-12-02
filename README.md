@@ -23,25 +23,8 @@ Credenciales de la demo
 | Correo | `admin@evitest.test` |
 | Contraseña | `EvitestDemo2026!` |
 
+
 La carga inicial agrega una venta con débito y su nota de crédito al proyecto **POS Retail**, ciclo **Regresión POS**, caso **TC-002**, variante **P04-A**, ejecución **1**. La demo usa un volumen MySQL persistente. `docker compose --profile demo-db stop` detiene los servicios conservando los datos. El archivo `.env` contiene secretos y se mantiene fuera de Git.
-
-## Dashboard y pruebas funcionales
-
-Los proyectos y las ejecuciones tienen identificadores propios. Una ejecución agrupa las evidencias del mismo proyecto, ciclo, caso, variante y número de ejecución. Conserva el resultado consolidado y, para los datos históricos, usa la fecha de registro más antigua como fecha de ejecución. Las evidencias capturadas sin matriz se conservan y su ejecución queda disponible para vincularla a un caso coincidente.
-
-**Dashboard** suma los registros de Evidencias y los casos creados en las matrices del proyecto. Las fechas filtran las evidencias por fecha del documento o, cuando falta, por fecha de registro. Una ejecución aparece en revisión si alguna evidencia incluida está pendiente.
-
-En **Pruebas funcionales**, crea un laboratorio con el proyecto y el nombre que quieras usar como ciclo en Evidencias. Agrega casos a la matriz y usa **Subir evidencia** para asociar una imagen. También puedes elegir un caso de la matriz directamente en **Evidencias**. El laboratorio admite URLs HTTPS de Allure y del proyecto de Jira. Cada caso admite la URL de su ticket de Jira.
-
-## Migraciones de la base de datos
-
-En local, `DB_INIT=1` aplica las migraciones pendientes al iniciar. En una instalación con `DB_INIT=0`, aplica las migraciones antes de arrancar la nueva versión. Desde la raíz del repositorio, ejecuta el siguiente comando con un archivo de entorno que use la cuenta de migraciones de esa base. La cuenta necesita crear y alterar tablas, además de leer y escribir los datos que se vinculan.
-
-```bash
-docker compose --env-file .env.qa run --build --rm --no-deps api node backend/migrate.js
-```
-
-El historial queda en `qa_schema_migrations`. La primera migración agrega proyectos e IDs de ejecución y conserva los campos, imágenes y reportes históricos. Para arrancar la aplicación con `DB_INIT=0`, su usuario necesita permiso de lectura sobre el historial y los permisos de operación de las tablas nuevas.
 
 ## Alternar entre MySQL local y QA en Hostinger
 
@@ -52,7 +35,7 @@ El historial queda en `qa_schema_migrations`. La primera migración agrega proye
 
 1. Si todavía no tienes `.env.qa`, cópialo de [`.env.qa.example`](.env.qa.example) con `cp -n .env.qa.example .env.qa`. Completa `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD` con los datos de hPanel. Usa comillas simples para contraseñas con `$` o `#`. Ambos archivos de credenciales están excluidos de Git.
 2. En hPanel, abre la base y agrega la IP pública de tu conexión en **Conexiones externas → Permitir IP**. Usa el hostname que muestra ese cuadro y el puerto de la conexión, normalmente 3306. QA trae `DB_TLS=1` para verificar el certificado del servidor. Si la base usa una CA propia, móntala en la API y configura `DB_TLS_CA_FILE` como en la sección de despliegue. [Acceso remoto a MySQL en Hostinger](https://www.hostinger.com/support/1583546-how-to-set-up-remote-mysql-access-in-hostinger/)
-3. Para una base QA nueva, aplica las [migraciones](#migraciones-de-la-base-de-datos), genera un `DATA_KEY` con `openssl rand -hex 32` y configura `ADMIN_EMAIL` y `ADMIN_PASSWORD` para crear el primer administrador. QA usa `DB_INIT=0` y `DEMO_MODE=0`. Si la base ya contiene datos cifrados de EviTest, usa su `DATA_KEY` original.
+3. Para una base QA nueva, importa primero [backend/schema.sql](backend/schema.sql) en phpMyAdmin, genera un `DATA_KEY` con `openssl rand -hex 32` y configura `ADMIN_EMAIL` y `ADMIN_PASSWORD` para crear el primer administrador. QA usa `DB_INIT=0` y `DEMO_MODE=0`. Si la base ya contiene datos cifrados de EviTest, usa su `DATA_KEY` original.
 4. Inicia QA y abre [http://localhost:8788](http://localhost:8788). El proyecto `evitest-qa` usa un puerto distinto del entorno local, conserva sus contenedores separados y se conecta directamente a Hostinger. Cambiar de entorno selecciona otra base. Copiar evidencias, usuarios y plantillas requiere una migración aparte.
 
 ### Importar los usuarios locales en phpMyAdmin
@@ -100,7 +83,7 @@ Por ejemplo, para una boleta puedes buscar el **Folio** con `FOLIO | N° BOLETA`
 
 El administrador puede crear, editar, activar y eliminar plantillas. La eliminación pide confirmación, borra la foto de referencia asociada y queda en auditoría. El Editor QA puede consultar y usar las plantillas activas desde las evidencias. La foto de referencia se guarda cifrada.
 
-En una instalación existente con `DB_INIT=0`, aplica las [migraciones](#migraciones-de-la-base-de-datos) con el usuario de migraciones. Concede al usuario de la aplicación permisos `SELECT`, `INSERT` y `UPDATE` sobre `qa_ocr_templates` y `qa_ocr_template_images` y `DELETE` sobre `qa_ocr_templates`.
+En una instalación existente con `DB_INIT=0`, aplica la creación de las tablas `qa_ocr_templates` y `qa_ocr_template_images` de `backend/schema.sql` con el usuario de migraciones. Concede al usuario de la aplicación permisos `SELECT`, `INSERT` y `UPDATE` sobre ambas tablas y `DELETE` sobre `qa_ocr_templates`.
 
 ## Stack y arquitectura
 
@@ -117,7 +100,7 @@ En esta primera versión una ejecución se identifica por **proyecto + ciclo + c
 
 ## Usar tu MySQL y desplegar con HTTPS
 
-1. Crea una base dedicada y un usuario de aplicación. La base debe usar `utf8mb4`, zona horaria UTC y `max_allowed_packet` de al menos 64 MiB para las cargas cifradas. Aplica las [migraciones](#migraciones-de-la-base-de-datos) con un usuario de migraciones y pon `DB_INIT=0` para que la aplicación use únicamente permisos de operación. Concede `SELECT`, `INSERT`, `UPDATE` y `DELETE` según las operaciones de cada tabla. Para `qa_audit` basta `SELECT` e `INSERT`.
+1. Crea una base dedicada y un usuario de aplicación. La base debe usar `utf8mb4`, zona horaria UTC y `max_allowed_packet` de al menos 64 MiB para las cargas cifradas. Aplica [backend/schema.sql](backend/schema.sql) con un usuario de migraciones y pon `DB_INIT=0` para que la aplicación use únicamente permisos de operación. Concede `SELECT`, `INSERT`, `UPDATE` y `DELETE` según las operaciones de cada tabla. Para `qa_audit` basta `SELECT` e `INSERT`.
 2. Configura `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` y un `DATA_KEY` nuevo. Usa una red privada. Para MySQL externo configura TLS, monta la CA de MySQL como archivo de solo lectura en el contenedor API y apunta `DB_TLS_CA_FILE` a ese archivo. Usa como `DB_HOST` el nombre que figura en el certificado y configura el usuario MySQL con `REQUIRE SSL`. Si MySQL corre en tu computador, en Docker Desktop el host suele ser `host.docker.internal`.
 3. Configura el dominio en DNS y abre 80 y 443. Define `NODE_ENV=production`, `DEMO_MODE=0`, `SITE_ADDRESS=qa.tudominio.cl`, `PUBLIC_ORIGIN=https://qa.tudominio.cl`, `BIND_ADDRESS=0.0.0.0`, `HTTP_PORT=80` y `HTTPS_PORT=443`. Usa una base limpia para producción.
 4. Define `ADMIN_EMAIL` y `ADMIN_PASSWORD` para crear el administrador inicial con una contraseña única de al menos 12 caracteres. Arranca con `docker compose up --build -d`. Después del primer ingreso, retira esas dos variables y vuelve a crear el servicio API con `docker compose up -d api`. Caddy conserva sus certificados en el volumen `caddy_data`.
