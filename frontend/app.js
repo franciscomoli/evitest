@@ -4,7 +4,9 @@ const main = $('#main')
 const modal = $('#modal')
 const dialog = $('#dialog-content')
 const roles = { admin: 'Administrador', editor: 'Editor QA', viewer: 'Lector' }
-const views = { evidences: 'Evidencias', reports: 'Reportes', templates: 'Plantillas OCR', audit: 'Auditoría', users: 'Usuarios' }
+const views = { dashboard: 'Dashboard', evidences: 'Evidencias', functional: 'Pruebas funcionales',
+  nonFunctional: 'No Funcionales', security: 'Seguridad',
+  reports: 'Reportes', templates: 'Plantillas OCR', audit: 'Auditoría', users: 'Usuarios' }
 const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro']
 const results = ['Pendiente', 'Aprobado', 'Fallido', 'Bloqueado']
 const groups = { caseId: 'Caso de prueba', type: 'Tipo de documento', date: 'Fecha del documento' }
@@ -18,6 +20,9 @@ const fields = {
 const paths = {
   brand: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="m8 12 3 3 5-6"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  dashboard: '<path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/>',
+  functional: '<path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8"/>',
+  nonFunctional: '<path d="M3 17a9 9 0 1 1 18 0M12 17l4-6M3 17h4m10 0h4"/><circle cx="12" cy="17" r="1"/>',
   report: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
   shield: '<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10zM9 12l2 2 4-4"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-15a3 3 0 1 1 0 6m2 3c2 0 3 2 3 4v2"/>',
@@ -38,6 +43,9 @@ let current = 'evidences'
 let page = 1
 let filters = {}
 let reportFilters = {}
+let dashboardFilters = {}
+let dashboardPage = 1
+let activeLab = ''
 let selected = new Set()
 let pendingEditor
 let cleanup
@@ -171,7 +179,8 @@ function heading(title, subtitle, actions = '') {
 }
 
 function control(name, value = '', options, settings = {}) {
-  const { label = fields[name] || name, required = false, type = 'text', placeholder = '', full = false } = settings
+  const { label = fields[name] || name, required = false, type = 'text', placeholder = '', full = false,
+    maxLength = type === 'password' ? 200 : 120 } = settings
   const common = ' name="' + name + '" ' + (required ? 'required' : '')
   const values = Array.isArray(options) ? Object.fromEntries(options.map(item => [item, item])) : options
   const input = values
@@ -179,14 +188,14 @@ function control(name, value = '', options, settings = {}) {
       '<option value="' + escape(key) + '"' + (key === value ? ' selected' : '') + '>' + escape(text) + '</option>').join('') + '</select>'
     : type === 'textarea'
       ? '<textarea maxlength="4000"' + common + '>' + escape(value) + '</textarea>'
-      : '<input type="' + type + '"' + common + ' maxlength="' + (type === 'password' ? 200 : 120) + '" value="' + escape(value) + '" placeholder="' + escape(placeholder) + '">'
+      : '<input type="' + type + '"' + common + ' maxlength="' + maxLength + '" value="' + escape(value) + '" placeholder="' + escape(placeholder) + '">'
   return '<label' + (full ? ' class="full"' : '') + '>' + escape(label) + input + '</label>'
 }
 
 const options = (items, text = 'Todos') => ({ '': text, ...Object.fromEntries(items.map(item => [item, item])) })
 function pill(value) {
   const style = ['Confirmada', 'Aprobado'].includes(value) ? 'ok'
-    : ['Pendiente', 'Bloqueado'].includes(value) ? 'pending' : value === 'Fallido' ? 'error' : ''
+    : ['Pendiente', 'En revisión', 'Bloqueado'].includes(value) ? 'pending' : value === 'Fallido' ? 'error' : ''
   return '<span class="pill ' + style + '">' + escape(value) + '</span>'
 }
 function table(head, rows, empty) {
@@ -197,6 +206,9 @@ function table(head, rows, empty) {
 
 async function load(view = current) {
   const route = {
+    dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage }),
+    functional: '/functional-labs' + (activeLab ? '/' + activeLab : ''),
+    nonFunctional: '/test-records/non-functional', security: '/test-records/security',
     evidences: '/evidences?' + query({ ...filters, page }),
     reports: '/reports?' + query(reportFilters), audit: '/audit', users: '/users', templates: '/ocr-templates'
   }[view]
@@ -215,15 +227,338 @@ async function load(view = current) {
   try {
     const response = await api(route)
     if (revision !== loadRevision) return
-    ;({ evidences: renderEvidence, reports: renderReports, audit: renderAudit, users: renderUsers, templates: renderTemplates })[view](response)
+    ;({ dashboard: renderDashboard, functional: activeLab ? renderLab : renderLabs,
+      nonFunctional: response => renderTestRecords('non-functional', views.nonFunctional, response),
+      security: response => renderTestRecords('security', views.security, response),
+      evidences: renderEvidence, reports: renderReports, audit: renderAudit, users: renderUsers, templates: renderTemplates })[view](response)
   } catch (error) {
     if (revision === loadRevision && user) main.innerHTML = '<p role="alert">' + escape(error.message) + '</p>'
   }
 }
 
+function testReportUrl(section, id) {
+  return '/api/test-records/' + section + '/' + encodeURIComponent(id) + '/report'
+}
+
+function renderTestRecords(section, title, { categories, items }) {
+  const rows = items.map((item, index) => '<tr><td>' + escape(item.name) + '</td><td>' + escape(item.project)
+    + '</td><td>' + escape(item.category) + '</td><td>' + pill(item.result)
+    + '</td><td class="cell-nowrap">' + stamp(item.created) + '</td><td>'
+    + (item.hasReport ? '<div class="actions"><button data-test-report="' + index + '">Ver HTML</button>'
+      + (section === 'non-functional' ? '<a class="button" download href="'
+        + escape(testReportUrl(section, item.id)) + '?view=download">Descargar original</a>' : '') + '</div>' : '—') + '</td></tr>')
+  main.innerHTML = heading(title, section === 'security' ? 'Registro de pruebas de seguridad.' : 'Registro de pruebas no funcionales.',
+    canEdit() ? '<button class="primary" id="new-test-record">Nueva prueba</button>' : '')
+    + '<section class="panel">' + table(['Nombre', 'Proyecto', 'Tipo', 'Resultado', 'Fecha', 'Reporte'], rows,
+      'Todavía no hay pruebas registradas.') + '</section>'
+  if (canEdit()) $('#new-test-record').onclick = () => testRecordDialog(section, categories)
+  for (const button of $$('[data-test-report]', main)) {
+    button.onclick = () => {
+      const item = items[button.dataset.testReport]
+      openTestReport(item.name, testReportUrl(section, item.id))
+    }
+  }
+}
+
+function openTestReport(name, url) {
+  const original = url + '?view=original'
+  openDialog(name, '<div class="dialog-body">'
+    + '<div class="actions test-report-options" hidden><button id="report-summary" aria-pressed="true">Resumen</button>'
+    + '<button id="report-original" aria-pressed="false">HTML original</button></div>'
+    + '<iframe class="test-report-frame" sandbox title="Reporte HTML" src="' + escape(url) + '"></iframe></div>')
+  const iframe = $('.test-report-frame', dialog)
+  const summaryButton = $('#report-summary')
+  const originalButton = $('#report-original')
+  const show = originalView => {
+    iframe.setAttribute('sandbox', originalView ? 'allow-scripts' : '')
+    iframe.src = originalView ? original : url
+    summaryButton.setAttribute('aria-pressed', String(!originalView))
+    originalButton.setAttribute('aria-pressed', String(originalView))
+  }
+  summaryButton.onclick = () => show(false)
+  originalButton.onclick = () => show(true)
+  fetch(original, { method: 'HEAD' }).then(response => {
+    if (response.ok && iframe.isConnected) $('.test-report-options', dialog).hidden = false
+  }).catch(() => {})
+}
+
+function testRecordDialog(section, categories) {
+  openDialog('Nueva prueba', '<form class="dialog-body grid" id="test-record-form">'
+    + control('project', '', undefined, { required: true })
+    + control('name', '', undefined, { label: 'Nombre de la prueba', required: true })
+    + control('category', categories[0], categories, { label: 'Tipo de prueba' })
+    + control('result', 'Pendiente', results)
+    + '<label class="full">Reporte HTML<input id="test-record-file" type="file" accept=".html,.htm,text/html"></label>'
+    + '<p class="helper full">Opcional. Archivos HTML de hasta 2 MB.</p>'
+    + '<div class="actions full"><button class="primary" type="submit">Guardar prueba</button></div>'
+    + '<p class="full error-text" id="test-record-error" role="alert"></p></form>', true)
+  const form = $('#test-record-form')
+  bind(form, async () => {
+    const file = $('#test-record-file').files[0]
+    if (file && (!/\.html?$/i.test(file.name) || file.size > 2 * 1024 * 1024)) {
+      throw new Error('Adjunta un archivo HTML de hasta 2 MB.')
+    }
+    const body = new FormData()
+    body.append('data', JSON.stringify(data(form)))
+    if (file) body.append('report', file)
+    await api('/test-records/' + section, { method: 'POST', data: body })
+    if (!form.isConnected) return
+    closeDialog()
+    toast('Prueba guardada.')
+    await load()
+  }, $('#test-record-error'))
+}
+
+function showExecution({ project, cycle, caseId, variant, execution }) {
+  filters = { project, cycle, caseId, variant, ...(execution ? { execution } : {}),
+    ...(variant === '' ? { noVariant: '1' } : {}) }
+  selected.clear()
+  page = 1
+  return load('evidences')
+}
+
+function renderDashboard({ projects, totalCases, plannedCases, evidenceCount, cases, total, inReview, resultCounts, page: shownPage, items }) {
+  dashboardPage = shownPage
+  const stats = [['Casos totales', totalCases], ['Casos en matrices', plannedCases], ['Evidencias', evidenceCount],
+    ['Casos con evidencia', cases], ['Ejecuciones', total], ['En revisión', inReview],
+    ['Aprobadas', resultCounts.Aprobado], ['Fallidas', resultCounts.Fallido],
+    ['Bloqueadas', resultCounts.Bloqueado], ['Pendientes de resultado', resultCounts.Pendiente], ['Resultados mixtos', resultCounts.Mixto]]
+  const rows = items.map((item, i) => '<tr><td class="cell-nowrap" data-label="Caso"><button class="link" data-execution="' + i + '">'
+    + escape(item.caseId) + '</button>' + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
+    + '<td data-label="Proyecto">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
+    + '<td data-label="Ejecución">' + escape(item.execution) + '</td><td data-label="Fecha">' + escape(item.lastDate || '—') + '</td>'
+    + '<td data-label="Resultado"><div class="stat-pills">' + item.results.map(pill).join('') + '</div></td>'
+    + '<td data-label="Revisión">' + pill(item.inReview ? 'En revisión' : 'Confirmada') + '</td>'
+    + '<td data-label="Evidencias">' + item.evidenceCount + '</td></tr>')
+  const pages = Math.ceil(total / 24)
+  main.innerHTML = heading('Dashboard', 'Resultados de las ejecuciones registradas en Evidencias.')
+    + '<section class="panel"><form id="dashboard-filters" class="filter-bar">'
+    + control('project', dashboardFilters.project || '', options(projects))
+    + control('from', dashboardFilters.from, undefined, { label: 'Desde', type: 'date' })
+    + control('to', dashboardFilters.to, undefined, { label: 'Hasta', type: 'date' })
+    + '<div class="actions"><button class="primary">Filtrar</button><button type="button" id="dashboard-reset">Limpiar</button></div></form>'
+    + '<p class="helper">Casos totales suma los registros de Evidencias y los casos creados en las matrices. Las fechas filtran las evidencias.</p></section>'
+    + '<dl class="dashboard-stats">' + stats.map(([label, value]) => '<div class="panel"><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>'
+    + '<section class="panel"><h2>Ejecuciones</h2>'
+    + table(['Caso', 'Proyecto / ciclo', 'Ejecución', 'Fecha', 'Resultado', 'Revisión', 'Evidencias'], rows, 'No hay ejecuciones para estos filtros.')
+    + (pages > 1 ? '<div class="actions pagination"><button id="dashboard-prev"' + (shownPage === 1 ? ' disabled' : '')
+      + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + '</span><button id="dashboard-next"'
+      + (shownPage >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
+  const form = $('#dashboard-filters')
+  bind(form, () => {
+    const values = data(form)
+    if (values.from && values.to && values.from > values.to) throw new Error('Revisa el rango de fechas.')
+    dashboardFilters = values
+    dashboardPage = 1
+    return load()
+  })
+  $('#dashboard-reset').onclick = () => { dashboardFilters = {}; dashboardPage = 1; load() }
+  if (pages > 1) {
+    $('#dashboard-prev').onclick = () => { dashboardPage--; load() }
+    $('#dashboard-next').onclick = () => { dashboardPage++; load() }
+  }
+  for (const button of $$('[data-execution]')) button.onclick = () => showExecution(items[button.dataset.execution])
+}
+
+const exampleAllure = 'https://cencosud.pages.cencosud.net/fidelidad/chile/fidcl_quality_assurance_automation/'
+const allureLegend = 'Los resultados de Allure quedan fuera del conteo. Los casos creados en la matriz cuentan en el Dashboard y aparecen en Evidencias al adjuntarles una evidencia.'
+const allureControl = value => control('allureUrl', value, undefined,
+  { label: 'URL de Allure', type: 'url', maxLength: 2048, placeholder: exampleAllure, full: true })
+function externalAnchor(value, label) {
+  if (!value?.startsWith('https://')) return ''
+  return '<a href="' + escape(value) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>'
+}
+const allureAnchor = value => externalAnchor(value, 'Abrir reporte Allure')
+const jiraProjectAnchor = value => externalAnchor(value, 'Abrir proyecto en Jira')
+const jiraTicketAnchor = value => externalAnchor(value, 'Abrir ticket en Jira')
+const jiraControl = (name, value, label) => control(name, value, undefined, { label, type: 'url', maxLength: 2048, full: true })
+
+function renderLabs(labs) {
+  const editable = canEdit()
+  const rows = labs.map((lab, index) => '<tr><td data-label="Laboratorio"><button class="link" data-lab="' + escape(lab.id) + '">'
+    + escape(lab.cycle) + '</button></td><td data-label="Proyecto">' + escape(lab.project)
+    + (lab.jiraProjectUrl ? '<small>' + jiraProjectAnchor(lab.jiraProjectUrl) + '</small>' : '') + '</td>'
+    + '<td data-label="Casos">' + lab.caseCount + '</td><td data-label="Allure">'
+    + (lab.allureUrl ? allureAnchor(lab.allureUrl) + '<small>' + allureLegend + '</small>' : '—') + '</td>'
+    + (editable ? '<td><div class="actions"><button data-edit-lab="' + index + '">Editar</button>'
+      + '<button class="danger" data-delete-lab="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
+  main.innerHTML = heading('Pruebas funcionales', 'Matrices de prueba por proyecto.',
+    editable ? '<button class="primary" id="new-lab">Nuevo laboratorio</button>' : '')
+    + '<section class="panel">' + table(['Laboratorio', 'Proyecto', 'Casos', 'Allure', ...(editable ? ['Acciones'] : [])],
+      rows, 'Todavía no hay laboratorios.') + '</section>'
+  for (const button of $$('[data-lab]')) button.onclick = () => { activeLab = button.dataset.lab; load() }
+  if (!editable) return
+  $('#new-lab').onclick = () => labDialog()
+  for (const button of $$('[data-edit-lab]')) button.onclick = () => labDialog(labs[button.dataset.editLab])
+  for (const button of $$('[data-delete-lab]')) button.onclick = () => deleteLab(labs[button.dataset.deleteLab])
+}
+
+function deleteLab(lab) {
+  confirmDelete('/functional-labs/' + lab.id, 'Eliminar laboratorio', {
+    message: 'Se eliminarán el laboratorio y sus casos. Las evidencias registradas seguirán disponibles.',
+    onDeleted: () => { activeLab = '' }
+  })
+}
+
+function labDialog(lab) {
+  openDialog(lab ? 'Editar laboratorio' : 'Nuevo laboratorio',
+    '<form class="dialog-body grid" id="lab-form">'
+    + control('project', lab?.project, undefined, { required: true })
+    + control('cycle', lab?.cycle, undefined, { label: 'Nombre del laboratorio', required: true })
+    + jiraControl('jiraProjectUrl', lab?.jiraProjectUrl, 'URL del proyecto en Jira')
+    + allureControl(lab?.allureUrl) + '<div class="actions full"><button type="submit" class="primary">Guardar</button>'
+    + '<button type="button" id="use-example-allure">Usar URL de Fidelidad Chile</button></div>'
+    + '<p class="full error" id="lab-error" role="alert"></p></form>', true)
+  const form = $('#lab-form')
+  $('#use-example-allure').onclick = () => { form.elements.allureUrl.value = exampleAllure }
+  bind(form, async () => {
+    const response = await api('/functional-labs' + (lab ? '/' + lab.id : ''),
+      { method: lab ? 'PUT' : 'POST', data: data(form) })
+    activeLab = response.id
+    closeDialog()
+    await load('functional')
+  }, $('#lab-error'))
+}
+
+function renderLab(lab) {
+  const rows = lab.cases.map((item, index) => '<tr><td data-label="Caso">' + escape(item.caseId)
+    + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
+    + escape(item.name) + '</button>' + (item.jiraTicketUrl ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
+    + '</td><td data-label="Evidencias">' + (item.evidenceCount
+      ? '<button class="link" data-case-evidence="' + index + '">Ver ' + item.evidenceCount + '</button>' : '0')
+    + '</td>' + (canEdit() ? '<td><div class="actions"><button data-case-upload="' + index + '">Subir evidencia</button>'
+      + '<button data-case-batch="' + index + '">Subir varias imágenes</button>'
+      + '<button data-case-edit="' + index + '">Editar</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
+  main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
+    '<button id="back-labs">Volver a laboratorios</button>')
+    + '<section class="panel"><div class="heading"><h2>Matriz de prueba</h2><div class="actions">'
+    + jiraProjectAnchor(lab.jiraProjectUrl) + allureAnchor(lab.allureUrl)
+    + (canEdit() ? '<button id="edit-lab">Editar laboratorio</button><button id="delete-lab" class="danger">Eliminar laboratorio</button>'
+      + '<button class="primary" id="new-case">Agregar caso</button>' : '')
+    + '</div></div>' + (lab.allureUrl ? '<p class="helper">' + allureLegend + '</p>' : '')
+    + table(['Caso', 'Nombre', 'Evidencias', ...(canEdit() ? ['Acciones'] : [])], rows, 'Agrega el primer caso a la matriz.') + '</section>'
+  $('#back-labs').onclick = () => { activeLab = ''; load() }
+  for (const button of $$('[data-case-view]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseView])
+  for (const button of $$('[data-case-evidence]')) button.onclick = () => showExecution({ ...lab, ...lab.cases[button.dataset.caseEvidence] })
+  if (!canEdit()) return
+  const path = '/functional-labs/' + lab.id
+  $('#edit-lab').onclick = () => labDialog(lab)
+  $('#delete-lab').onclick = () => deleteLab(lab)
+  $('#new-case').onclick = () => caseDialog(lab)
+  for (const button of $$('[data-case-upload]')) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.caseUpload])
+  for (const button of $$('[data-case-batch]')) button.onclick = () => matrixImageDialog(lab, lab.cases[button.dataset.caseBatch])
+  for (const button of $$('[data-case-edit]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseEdit])
+  for (const button of $$('[data-case-delete]')) button.onclick = () => {
+    const item = lab.cases[button.dataset.caseDelete]
+    confirmDelete(path + '/cases/' + item.id, 'Eliminar caso', {
+      message: 'Se eliminará el caso de la matriz. Las evidencias registradas seguirán disponibles.'
+    })
+  }
+}
+
+function attachMatrixEvidence(lab, item) {
+  editor(undefined, { project: lab.project, cycle: lab.cycle, caseId: item.caseId, variant: item.variant, name: item.name })
+}
+
+function matrixImageDialog(lab, item) {
+  openDialog('Subir varias imágenes', '<form class="dialog-body grid" id="matrix-image-form">'
+    + '<p class="full">' + escape([lab.project, lab.cycle, item.caseId, item.variant].filter(Boolean).join(' / ')) + '</p>'
+    + '<label class="full">Imágenes de evidencia<input id="matrix-image-files" type="file" multiple required accept="image/jpeg,image/png,image/webp"></label>'
+    + '<p class="helper full" id="matrix-image-count" aria-live="polite"></p>'
+    + '<p class="helper full">Hasta 5 imágenes JPG, PNG o WebP de 8 MB cada una. Todas compartirán la misma ejecución y resultado.</p>'
+    + control('name', item.name, undefined, { required: true, full: true })
+    + control('execution', '1', undefined, { required: true })
+    + control('result', 'Pendiente', results)
+    + control('type', 'Otro', types)
+    + control('date', '', undefined, { type: 'date' })
+    + '<div class="actions full"><button type="submit" value="Pendiente" class="primary">Guardar para revisión</button>'
+    + '<button type="submit" value="Confirmada">Confirmar imágenes</button></div>'
+    + '<p class="full error-text" id="matrix-image-error" role="alert"></p></form>', true)
+  const form = $('#matrix-image-form')
+  const files = $('#matrix-image-files')
+  const count = $('#matrix-image-count')
+  files.onchange = () => {
+    count.textContent = files.files.length ? files.files.length + ' imágenes seleccionadas' : ''
+  }
+  bind(form, async event => {
+    const images = [...files.files]
+    if (!images.length || images.length > 5) throw new Error('Selecciona entre 1 y 5 imágenes.')
+    if (images.some(image => image.size > 8 * 1024 * 1024)) throw new Error('Cada imagen debe pesar hasta 8 MB.')
+    const payload = new FormData()
+    payload.append('data', JSON.stringify({ ...data(form), status: event.submitter?.value || 'Pendiente' }))
+    for (const image of images) payload.append('images', image)
+    const { ids } = await api('/functional-labs/' + lab.id + '/cases/' + item.id + '/evidences', { method: 'POST', data: payload })
+    if (!form.isConnected) return
+    closeDialog()
+    await load('functional')
+    refreshNotifications()
+    toast(ids.length === 1 ? 'Imagen guardada.' : ids.length + ' imágenes guardadas.')
+  }, $('#matrix-image-error'))
+}
+
+async function chooseMatrixCase() {
+  const labs = await api('/functional-labs')
+  if (!labs.length) {
+    toast('Crea un laboratorio y agrega un caso en Pruebas funcionales.')
+    return load('functional')
+  }
+  const choices = Object.fromEntries(labs.map(lab => [lab.id, lab.project + ' / ' + lab.cycle]))
+  openDialog('Elegir caso de la matriz', '<div class="dialog-body stack">'
+    + control('lab', '', { '': 'Selecciona un laboratorio', ...choices }, { label: 'Laboratorio' })
+    + '<div id="matrix-choices" class="stack"></div></div>', true)
+  const select = $('[name=lab]', dialog)
+  const target = $('#matrix-choices')
+  select.onchange = act(async () => {
+    const id = select.value
+    target.replaceChildren()
+    if (!id) return
+    target.textContent = 'Cargando casos…'
+    let lab
+    try { lab = await api('/functional-labs/' + id) } catch (error) {
+      if (select.isConnected && select.value === id) target.textContent = error.message
+      return
+    }
+    if (!select.isConnected || select.value !== id) return
+    target.innerHTML = lab.cases.length ? lab.cases.map((item, index) => '<button data-pick-case="' + index + '">'
+      + escape([item.caseId, item.variant, item.name].filter(Boolean).join(' · ')) + '</button>').join('')
+      : '<p>El laboratorio aún no tiene casos.</p>'
+    for (const button of $$('[data-pick-case]', target)) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.pickCase])
+  })
+}
+
+function caseDialog(lab, item) {
+  if (!canEdit()) {
+    openDialog(item.name, '<div class="dialog-body"><h3>Pasos</h3><p class="case-text">' + escape(item.steps || '—')
+      + '</p><h3>Resultado esperado</h3><p class="case-text">' + escape(item.expected || '—') + '</p>'
+      + jiraTicketAnchor(item.jiraTicketUrl) + '</div>', true)
+    return
+  }
+  openDialog(item ? 'Editar caso' : 'Agregar caso', '<form class="dialog-body grid" id="case-form">'
+    + control('caseId', item?.caseId, undefined, { required: true }) + control('variant', item?.variant)
+    + control('name', item?.name, undefined, { label: 'Nombre del caso', required: true, full: true })
+    + jiraControl('jiraTicketUrl', item?.jiraTicketUrl, 'URL del ticket en Jira')
+    + control('steps', item?.steps, undefined, { label: 'Pasos', type: 'textarea', full: true })
+    + control('expected', item?.expected, undefined, { label: 'Resultado esperado', type: 'textarea', full: true })
+    + '<div class="actions full"><button class="primary">Guardar caso</button></div>'
+    + '<p class="full error" id="case-error" role="alert"></p></form>', true)
+  const form = $('#case-form')
+  if (item?.evidenceCount) {
+    form.elements.caseId.readOnly = true
+    form.elements.variant.readOnly = true
+  }
+  bind(form, async () => {
+    await api('/functional-labs/' + lab.id + '/cases' + (item ? '/' + item.id : ''),
+      { method: item ? 'PUT' : 'POST', data: data(form) })
+    closeDialog()
+    await load('functional')
+  }, $('#case-error'))
+}
+
 function renderEvidence({ items, total }) {
   const advanced = ['project', 'cycle', 'caseId', 'variant', 'execution'].map(name =>
     control(name, filters[name], undefined, { placeholder: name === 'caseId' ? 'TC-002' : '' })).join('')
+    + '<label class="template-active"><input type="checkbox" name="noVariant" value="1"'
+    + (filters.noVariant === '1' ? ' checked' : '') + '>Sin variante</label>'
     + control('type', filters.type || '', options(types))
     + control('result', filters.result || '', options(results))
     + control('status', filters.status || '', options(['Pendiente', 'Confirmada']), { label: 'Revisión' })
@@ -235,7 +570,7 @@ function renderEvidence({ items, total }) {
     + '<td data-label="Fecha">' + escape(item.date || '—') + '</td><td data-label="Resultado">' + pill(item.result) + '</td><td data-label="Revisión">' + pill(item.status) + '</td></tr>')
   const advancedOpen = Object.entries(filters).some(([key, value]) => key !== 'q' && value)
   main.innerHTML = heading('Evidencias', 'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.')
-    + (canEdit() ? '<section class="hero"><span class="hero-mark">' + icon('camera') + '</span><div><h2>Registrar evidencia</h2><p>Toma una foto o sube un archivo para asociarlo a una ejecución de prueba.</p></div><button id="new" class="primary">' + icon('plus') + 'Nueva evidencia</button></section>' : '')
+    + (canEdit() ? '<section class="hero"><span class="hero-mark">' + icon('camera') + '</span><div><h2>Registrar evidencia</h2><p>Toma una foto o sube un archivo para asociarlo a una ejecución de prueba.</p></div><div class="actions"><button id="matrix-evidence">Elegir caso de la matriz</button><button id="new" class="primary">' + icon('plus') + 'Nueva evidencia</button></div></section>' : '')
     + '<section class="panel"><form id="filters"><div class="toolbar"><label class="grow">Buscar evidencia<input name="q" value="' + escape(filters.q) + '" placeholder="Folio, nombre, caso o variante"></label><button type="submit">Buscar</button><button type="button" id="clear-filters">Limpiar</button></div>'
     + '<details' + (advancedOpen ? ' open' : '') + '><summary>' + 'Filtros avanzados</summary><div class="grid filters">' + advanced + '</div></details></form></section>'
     + '<section class="panel evidence-panel"><div class="heading"><div><h2>Bandeja de evidencias</h2><p>' + total + ' ' + (total === 1 ? 'evidencia' : 'evidencias') + '</p></div>'
@@ -255,6 +590,7 @@ function renderEvidence({ items, total }) {
   for (const button of $$('[data-open]')) button.onclick = act(() => openEvidence(button.dataset.open))
   if (!canEdit()) return
   $('#new').onclick = () => editor()
+  $('#matrix-evidence').onclick = act(chooseMatrixCase)
   $('#export').onclick = () => exportDialog()
   const boxes = $$('[data-select]')
   function countSelection() {
@@ -341,11 +677,12 @@ function renameReport(item) {
   }, $('#rename-error'))
 }
 
-function confirmDelete(path, title) {
-  openDialog(title, '<div class="stack"><p>Esta acción es permanente.</p><div class="actions"><button id="cancel-delete">Cancelar</button><button class="danger" id="confirm-delete">Eliminar</button></div></div>', true)
+function confirmDelete(path, title, { message = 'Esta acción es permanente.', onDeleted } = {}) {
+  openDialog(title, '<div class="stack"><p>' + escape(message) + '</p><div class="actions"><button id="cancel-delete">Cancelar</button><button class="danger" id="confirm-delete">Eliminar</button></div></div>', true)
   $('#cancel-delete').onclick = closeDialog
   $('#confirm-delete').onclick = act(async () => {
     await api(path, { method: 'DELETE' })
+    onDeleted?.()
     selected.delete(path.split('/').at(-1))
     closeDialog()
     page = 1
@@ -356,7 +693,7 @@ function confirmDelete(path, title) {
 }
 
 function renderAudit(items) {
-  const rows = items.map(item => '<tr><td>' + stamp(item.created) + '</td><td>' + escape(item.email || '—') + '</td><td>'
+  const rows = items.map(item => '<tr><td class="cell-nowrap">' + stamp(item.created) + '</td><td>' + escape(item.email || '—') + '</td><td>'
     + escape(item.action) + '</td><td>' + escape(item.entity || '—') + '</td></tr>')
   main.innerHTML = heading('Auditoría', 'Revisa la actividad de los usuarios y los cambios en el espacio QA.')
     + '<section class="panel">' + table(['Fecha', 'Usuario', 'Acción', 'Identificador'], rows, 'Aún no hay actividad.') + '</section>'
@@ -444,7 +781,7 @@ function renderTemplates(templates) {
     : 'Consulta las plantillas disponibles para el OCR de evidencias.',
     editable ? '<button class="primary" id="new-template">' + icon('plus') + 'Nueva plantilla</button>' : '')
     + '<section class="panel">' + table(['Nombre', 'Documento', 'Estado', ''], templates.map(item =>
-      '<tr><td>' + escape(item.name) + '</td><td>' + escape(item.type) + '</td><td>'
+      '<tr><td class="cell-nowrap">' + escape(item.name) + '</td><td>' + escape(item.type) + '</td><td>'
       + (item.active ? '<span class="pill ok">Activa</span>' : pill('Borrador')) + '</td><td><div class="actions">'
       + '<button data-template="' + escape(item.id) + '">' + (editable ? 'Editar' : 'Ver plantilla') + '</button>'
       + (editable ? '<button class="danger" data-delete-template="' + escape(item.id) + '">Eliminar</button>' : '')
@@ -804,11 +1141,12 @@ function openTemplate(item) {
   if (item) restoreReference()
 }
 
-function editor(item) {
+function editor(item, matrixCase) {
   const editable = canEdit()
   const initial = item || {
     project: filters.project || '', cycle: filters.cycle || '', caseId: filters.caseId || '',
-    variant: filters.variant || '', execution: filters.execution || '1', type: 'Otro', result: 'Pendiente', status: 'Pendiente'
+    variant: filters.variant || '', execution: matrixCase ? '1' : filters.execution || '1',
+    type: 'Otro', result: 'Pendiente', status: 'Pendiente', ...matrixCase
   }
   const entry = (name, settings, choices) => control(name, initial[name], choices, settings)
   openDialog(item ? 'Revisar evidencia' : 'Nueva evidencia', '<div class="dialog-body editor"><section>'
@@ -1087,6 +1425,9 @@ function editor(item) {
     }
   })
 
+  if (matrixCase) {
+    for (const name of ['project', 'cycle', 'caseId', 'variant']) form.elements[name].readOnly = true
+  }
   bind(form, async event => {
     if (!item && !original) throw new Error('Toma una foto o sube una imagen antes de guardar.')
     if (stream) throw new Error('Toma la foto o cierra la cámara antes de guardar.')

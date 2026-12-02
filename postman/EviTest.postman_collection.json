@@ -1,0 +1,2449 @@
+{
+  "info": {
+    "_postman_id": "d178d258-be9c-46f1-b00f-477b6f37999d",
+    "name": "EviTest API",
+    "description": "Importa un entorno, completa loginEmail y loginPassword localmente y ejecuta Sesión → Iniciar sesión. baseUrl indica dónde se sirve la aplicación y origin debe coincidir con PUBLIC_ORIGIN. La cookie se guarda en el gestor de cookies de Postman. Las altas guardan los IDs en el entorno activo. Para archivos multipart selecciona los archivos locales antes de enviar. Ejecuta las acciones de edición y eliminación individualmente.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8787",
+      "type": "string"
+    },
+    {
+      "key": "origin",
+      "value": "http://localhost:8787",
+      "type": "string"
+    },
+    {
+      "key": "loginEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "loginPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newUserEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newUserPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "evidenceId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "evidenceRevision",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "templateId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "labId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "caseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nonFunctionalTestId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "securityTestId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reportId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Estado",
+      "item": [
+        {
+          "name": "Salud de la API y MySQL",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Acceso: Pública. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sesión",
+      "item": [
+        {
+          "name": "Iniciar sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "login"
+              ]
+            },
+            "description": "Acceso: Pública. Postman guarda la cookie de sesión automáticamente. Conserva el mismo host para las demás solicitudes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{loginEmail}}\",\n  \"password\": \"{{loginPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mi sesión",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cerrar sesión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "logout"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Ejecuta al terminar de probar."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Consultar ejecuciones y totales",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard?page=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ],
+              "query": [
+                {
+                  "key": "project",
+                  "value": "Proyecto QA",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-01",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Evidencias",
+      "item": [
+        {
+          "name": "Listar y filtrar evidencias",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences?page=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "Compra",
+                  "disabled": true
+                },
+                {
+                  "key": "project",
+                  "value": "Proyecto QA",
+                  "disabled": true
+                },
+                {
+                  "key": "cycle",
+                  "value": "Regresión",
+                  "disabled": true
+                },
+                {
+                  "key": "caseId",
+                  "value": "TC-001",
+                  "disabled": true
+                },
+                {
+                  "key": "variant",
+                  "value": "Base",
+                  "disabled": true
+                },
+                {
+                  "key": "noVariant",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "execution",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "Boleta",
+                  "disabled": true
+                },
+                {
+                  "key": "result",
+                  "value": "Aprobado",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "Pendiente",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-01",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener evidencia y revisión",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences/{{evidenceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences",
+                "{{evidenceId}}"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.revision != null) scope.set('evidenceRevision', String(body.revision));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener imagen original",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences/{{evidenceId}}/image/original",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences",
+                "{{evidenceId}}",
+                "image",
+                "original"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener imagen ajustada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences/{{evidenceId}}/image/adjusted",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences",
+                "{{evidenceId}}",
+                "image",
+                "adjusted"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear evidencia",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "value": "{\n  \"name\": \"Compra de prueba\",\n  \"type\": \"Boleta\",\n  \"folio\": \"12345\",\n  \"date\": \"2026-12-01\",\n  \"project\": \"Proyecto QA\",\n  \"cycle\": \"Regresión\",\n  \"caseId\": \"TC-001\",\n  \"variant\": \"Base\",\n  \"execution\": \"1\",\n  \"result\": \"Aprobado\",\n  \"status\": \"Pendiente\",\n  \"masks\": []\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "original",
+                  "type": "file",
+                  "src": [],
+                  "description": "JPG, PNG o WebP obligatorio."
+                },
+                {
+                  "key": "adjusted",
+                  "type": "file",
+                  "src": [],
+                  "description": "Imagen ajustada opcional.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('evidenceId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Actualizar evidencia",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences/{{evidenceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences",
+                "{{evidenceId}}"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. Consulta antes la evidencia para cargar su revisión actual. El servidor conserva la imagen original.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "value": "{\n  \"name\": \"Compra de prueba\",\n  \"type\": \"Boleta\",\n  \"folio\": \"12345\",\n  \"date\": \"2026-12-01\",\n  \"project\": \"Proyecto QA\",\n  \"cycle\": \"Regresión\",\n  \"caseId\": \"TC-001\",\n  \"variant\": \"Base\",\n  \"execution\": \"1\",\n  \"result\": \"Aprobado\",\n  \"status\": \"Pendiente\",\n  \"masks\": [],\n  \"revision\": {{evidenceRevision}}\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "adjusted",
+                  "type": "file",
+                  "src": [],
+                  "description": "Imagen ajustada opcional.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar evidencia",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evidences/{{evidenceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evidences",
+                "{{evidenceId}}"
+              ]
+            },
+            "description": "Acceso: Administrador. Elimina el recurso indicado por el ID. Ejecuta esta solicitud individualmente sobre el registro de prueba elegido."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pruebas funcionales",
+      "item": [
+        {
+          "name": "Listar laboratorios",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar laboratorio y matriz",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear laboratorio",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project\": \"Proyecto QA\",\n  \"cycle\": \"Regresión\",\n  \"allureUrl\": \"\",\n  \"jiraProjectUrl\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('labId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar laboratorio",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project\": \"Proyecto QA\",\n  \"cycle\": \"Regresión\",\n  \"allureUrl\": \"\",\n  \"jiraProjectUrl\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar enlace de Allure",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}/allure",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}",
+                "allure"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"allureUrl\": \"https://example.test/allure/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Agregar caso a la matriz",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}",
+                "cases"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"caseId\": \"TC-001\",\n  \"variant\": \"Base\",\n  \"name\": \"Compra\",\n  \"steps\": \"Completar el pago.\",\n  \"expected\": \"Se emite la boleta.\",\n  \"jiraTicketUrl\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('caseId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar caso",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}/cases/{{caseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}",
+                "cases",
+                "{{caseId}}"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"caseId\": \"TC-001\",\n  \"variant\": \"Base\",\n  \"name\": \"Compra\",\n  \"steps\": \"Completar el pago.\",\n  \"expected\": \"Se emite la boleta.\",\n  \"jiraTicketUrl\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Subir varias evidencias del caso",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}/cases/{{caseId}}/evidences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}",
+                "cases",
+                "{{caseId}}",
+                "evidences"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. De 1 a 5 archivos (8 MB cada uno). Todos usan la clave images. El ID de la URL es el UUID de la fila en la matriz.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "value": "{\n  \"name\": \"Evidencia de compra\",\n  \"execution\": \"1\",\n  \"result\": \"Aprobado\",\n  \"type\": \"Boleta\",\n  \"date\": \"2026-12-01\",\n  \"status\": \"Pendiente\"\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": [],
+                  "description": "Selecciona una imagen JPG, PNG o WebP."
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": [],
+                  "description": "Activa esta fila para enviar un segundo archivo.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.ids?.[0] != null) scope.set('evidenceId', String(body.ids?.[0]));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar caso",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}/cases/{{caseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}",
+                "cases",
+                "{{caseId}}"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. Elimina el recurso indicado por el ID. Ejecuta esta solicitud individualmente sobre el registro de prueba elegido."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar laboratorio",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/functional-labs/{{labId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "functional-labs",
+                "{{labId}}"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. Elimina el recurso indicado por el ID. Ejecuta esta solicitud individualmente sobre el registro de prueba elegido."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "No Funcionales",
+      "item": [
+        {
+          "name": "Listar pruebas y tipos admitidos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/non-functional",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "non-functional"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registrar prueba",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/non-functional",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "non-functional"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "value": "{\n  \"project\": \"Proyecto QA\",\n  \"name\": \"Resultado de prueba\",\n  \"category\": \"No funcional\",\n  \"result\": \"Aprobado\"\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "report",
+                  "type": "file",
+                  "src": [],
+                  "description": "Adjunto opcional HTML de hasta 2 MB. Activa la fila y selecciona un archivo.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('nonFunctionalTestId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver resumen o vista previa HTML",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/non-functional/{{nonFunctionalTestId}}/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "non-functional",
+                "{{nonFunctionalTestId}}",
+                "report"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar disponibilidad del visor k6 original",
+          "request": {
+            "method": "HEAD",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/non-functional/{{nonFunctionalTestId}}/report?view=original",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "non-functional",
+                "{{nonFunctionalTestId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "original"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Devuelve 404 si el HTML no corresponde a una versión reconocida del visor k6."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener vista original k6",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/non-functional/{{nonFunctionalTestId}}/report?view=original",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "non-functional",
+                "{{nonFunctionalTestId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "original"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Devuelve 404 si el visor original no está disponible para ese archivo."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Descargar HTML original adjunto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/non-functional/{{nonFunctionalTestId}}/report?view=download",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "non-functional",
+                "{{nonFunctionalTestId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "download"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Usa Send and Download en Postman para guardar el archivo original."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Seguridad",
+      "item": [
+        {
+          "name": "Listar pruebas y tipos admitidos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/security",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "security"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registrar prueba",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/security",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "security"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "value": "{\n  \"project\": \"Proyecto QA\",\n  \"name\": \"Resultado de prueba\",\n  \"category\": \"Inspección de código\",\n  \"result\": \"Aprobado\"\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "report",
+                  "type": "file",
+                  "src": [],
+                  "description": "Adjunto opcional HTML de hasta 2 MB. Activa la fila y selecciona un archivo.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('securityTestId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver resumen o vista previa HTML",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/security/{{securityTestId}}/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "security",
+                "{{securityTestId}}",
+                "report"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Comprobar disponibilidad del visor k6 original",
+          "request": {
+            "method": "HEAD",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/security/{{securityTestId}}/report?view=original",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "security",
+                "{{securityTestId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "original"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Devuelve 404 si el HTML no corresponde a una versión reconocida del visor k6."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener vista original k6",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test-records/security/{{securityTestId}}/report?view=original",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test-records",
+                "security",
+                "{{securityTestId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "original"
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Devuelve 404 si el visor original no está disponible para ese archivo."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "OCR y Plantillas OCR",
+      "item": [
+        {
+          "name": "Leer imagen con OCR",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "adjusted",
+                  "type": "file",
+                  "src": [],
+                  "description": "JPG, PNG o WebP obligatorio."
+                },
+                {
+                  "key": "templateId",
+                  "value": "{{templateId}}",
+                  "type": "text",
+                  "description": "Opcional. Usa una plantilla activa.",
+                  "disabled": true
+                },
+                {
+                  "key": "draft",
+                  "value": "{\n  \"name\": \"Plantilla de ejemplo\",\n  \"type\": \"Boleta\",\n  \"active\": true,\n  \"regions\": [\n    {\n      \"field\": \"folio\",\n      \"mode\": \"label\",\n      \"label\": \"FOLIO\"\n    }\n  ]\n}",
+                  "type": "text",
+                  "description": "Opcional. Solo un administrador puede probar borradores.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar plantillas OCR",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener foto de referencia y ajustes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates/{{templateId}}/image",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates",
+                "{{templateId}}",
+                "image"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear plantilla OCR",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates"
+              ]
+            },
+            "description": "Acceso: Administrador. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Plantilla de ejemplo\",\n  \"type\": \"Boleta\",\n  \"active\": true,\n  \"regions\": [\n    {\n      \"field\": \"folio\",\n      \"mode\": \"label\",\n      \"label\": \"FOLIO\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('templateId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear plantilla OCR con foto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates"
+              ]
+            },
+            "description": "Acceso: Administrador. ",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "template",
+                  "value": "{\n  \"name\": \"Plantilla de ejemplo\",\n  \"type\": \"Boleta\",\n  \"active\": true,\n  \"regions\": [\n    {\n      \"field\": \"folio\",\n      \"mode\": \"label\",\n      \"label\": \"FOLIO\"\n    }\n  ],\n  \"adjustments\": {\n    \"top\": 0,\n    \"bottom\": 0,\n    \"left\": 0,\n    \"right\": 0,\n    \"brightness\": 0,\n    \"contrast\": 0,\n    \"angle\": 0\n  }\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "reference",
+                  "type": "file",
+                  "src": [],
+                  "description": "Imagen de referencia JPG, PNG o WebP."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('templateId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Actualizar plantilla OCR",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates/{{templateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates",
+                "{{templateId}}"
+              ]
+            },
+            "description": "Acceso: Administrador. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Plantilla de ejemplo\",\n  \"type\": \"Boleta\",\n  \"active\": true,\n  \"regions\": [\n    {\n      \"field\": \"folio\",\n      \"mode\": \"label\",\n      \"label\": \"FOLIO\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Actualizar plantilla OCR con foto",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates/{{templateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates",
+                "{{templateId}}"
+              ]
+            },
+            "description": "Acceso: Administrador. ",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "template",
+                  "value": "{\n  \"name\": \"Plantilla de ejemplo\",\n  \"type\": \"Boleta\",\n  \"active\": true,\n  \"regions\": [\n    {\n      \"field\": \"folio\",\n      \"mode\": \"label\",\n      \"label\": \"FOLIO\"\n    }\n  ],\n  \"adjustments\": {\n    \"top\": 0,\n    \"bottom\": 0,\n    \"left\": 0,\n    \"right\": 0,\n    \"brightness\": 0,\n    \"contrast\": 0,\n    \"angle\": 0\n  }\n}",
+                  "type": "text",
+                  "description": ""
+                },
+                {
+                  "key": "reference",
+                  "type": "file",
+                  "src": [],
+                  "description": "Nueva imagen de referencia."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar plantilla OCR",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ocr-templates/{{templateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ocr-templates",
+                "{{templateId}}"
+              ]
+            },
+            "description": "Acceso: Administrador. Elimina el recurso indicado por el ID. Ejecuta esta solicitud individualmente sobre el registro de prueba elegido."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reportes de evidencias",
+      "item": [
+        {
+          "name": "Listar y filtrar reportes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "QA",
+                  "disabled": true
+                },
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "disabled": true
+                },
+                {
+                  "key": "group",
+                  "value": "caseId",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-01",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Generar reporte Excel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Evidencias QA\",\n  \"format\": \"xlsx\",\n  \"group\": \"caseId\",\n  \"privacy\": \"masked\",\n  \"ids\": [\n    \"{{evidenceId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('reportId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Generar reporte Word",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Evidencias QA\",\n  \"format\": \"docx\",\n  \"group\": \"caseId\",\n  \"privacy\": \"masked\",\n  \"ids\": [\n    \"{{evidenceId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('reportId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Descargar archivo de reporte",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/{{reportId}}/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "{{reportId}}",
+                "file"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. Usa Send and Download para guardar el archivo."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Renombrar reporte",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "{{reportId}}"
+              ]
+            },
+            "description": "Acceso: Administrador o Editor QA. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Reporte de evidencias actualizado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar reporte",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "{{reportId}}"
+              ]
+            },
+            "description": "Acceso: Administrador. Elimina el recurso indicado por el ID. Ejecuta esta solicitud individualmente sobre el registro de prueba elegido."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Notificaciones",
+      "item": [
+        {
+          "name": "Listar notificaciones",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Marcar todas como leídas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "read"
+              ]
+            },
+            "description": "Acceso: Cuenta autenticada. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Auditoría",
+      "item": [
+        {
+          "name": "Listar últimos eventos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/audit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "audit"
+              ]
+            },
+            "description": "Acceso: Administrador. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Usuarios",
+      "item": [
+        {
+          "name": "Listar usuarios",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            },
+            "description": "Acceso: Administrador. "
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear usuario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            },
+            "description": "Acceso: Administrador. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newUserEmail}}\",\n  \"password\": \"{{newUserPassword}}\",\n  \"role\": \"editor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  const scope = pm.environment.has('baseUrl') ? pm.environment : pm.collectionVariables;",
+                  "  if (body.id != null) scope.set('userId', String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Actualizar rol o estado de usuario",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "description": "Debe coincidir con PUBLIC_ORIGIN en EviTest."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}"
+              ]
+            },
+            "description": "Acceso: Administrador. Puedes añadir password para cambiar la contraseña. Cambiar un usuario revoca sus sesiones.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"editor\",\n  \"enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

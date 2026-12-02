@@ -50,3 +50,49 @@ CREATE TABLE IF NOT EXISTS qa_ocr_template_images (
   adjustments JSON NOT NULL,
   FOREIGN KEY (template_id) REFERENCES qa_ocr_templates(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS qa_functional_labs (
+  id CHAR(36) PRIMARY KEY,
+  project VARCHAR(120) NOT NULL,
+  cycle VARCHAR(120) NOT NULL,
+  allure_url VARCHAR(2048) NOT NULL DEFAULT '',
+  UNIQUE (project, cycle)
+);
+
+CREATE TABLE IF NOT EXISTS qa_functional_cases (
+  id CHAR(36) PRIMARY KEY,
+  lab_id CHAR(36) NOT NULL,
+  case_id VARCHAR(120) NOT NULL,
+  variant VARCHAR(120) NOT NULL DEFAULT '',
+  name VARCHAR(120) NOT NULL,
+  steps TEXT NOT NULL,
+  expected TEXT NOT NULL,
+  UNIQUE (lab_id, case_id, variant),
+  FOREIGN KEY (lab_id) REFERENCES qa_functional_labs(id)
+);
+
+CREATE TABLE IF NOT EXISTS qa_functional_lab_jira (
+  lab_id CHAR(36) PRIMARY KEY,
+  url VARCHAR(2048) NOT NULL,
+  FOREIGN KEY (lab_id) REFERENCES qa_functional_labs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS qa_functional_case_jira (
+  case_id CHAR(36) PRIMARY KEY,
+  url VARCHAR(2048) NOT NULL,
+  FOREIGN KEY (case_id) REFERENCES qa_functional_cases(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS qa_test_records (
+  id CHAR(36) PRIMARY KEY,
+  owner CHAR(36) NOT NULL,
+  section VARCHAR(20) NOT NULL,
+  project VARCHAR(120) NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  category VARCHAR(60) NOT NULL,
+  result VARCHAR(40) NOT NULL,
+  report MEDIUMBLOB NULL,
+  created DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX (section, created),
+  FOREIGN KEY (owner) REFERENCES qa_users(id)
+);

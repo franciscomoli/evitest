@@ -1,13 +1,16 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import multer from 'multer'
-import mysql from 'mysql2/promise'
+import sanitizeHtml from 'sanitize-html'
 import sharp from 'sharp'
 import { exportImage, labels, makeReport, recognizableImage, recognize, results, scrub, templateFields, types } from './documents.js'
+import { createDatabase } from './database.js'
+import { associateCase, refreshExecutionResult, resolveExecution, resolveProject } from './execution-model.js'
+import { migrate, requireMigrations } from './migrate.js'
+import { k6OriginalPolicy, renderK6Report, renderOriginalK6Report } from './k6-report.js'
 
 const env = process.env
 const production = env.NODE_ENV === 'production'
@@ -20,16 +23,7 @@ if (production && origin.protocol !== 'https:') throw new Error('PUBLIC_ORIGIN r
 const secureCookie = origin.protocol === 'https:'
 const cookieName = secureCookie ? '__Host-evitest' : 'evitest'
 const cookie = { httpOnly: true, secure: secureCookie, sameSite: 'strict', path: '/' }
-const dbTls = env.DB_TLS === '1' || Boolean(env.DB_TLS_CA_FILE)
-const pool = mysql.createPool({
-  host: env.DB_HOST || '127.0.0.1', port: Number(env.DB_PORT || 3306),
-  database: env.DB_NAME || 'evitest', user: env.DB_USER || 'evitest', password: env.DB_PASSWORD,
-  connectionLimit: 6, dateStrings: true, timezone: 'Z',
-  ...(dbTls ? { ssl: {
-    ...(env.DB_TLS_CA_FILE ? { ca: await readFile(env.DB_TLS_CA_FILE) } : {}),
-    rejectUnauthorized: true, verifyIdentity: true
-  } } : {})
-})
+const pool = await createDatabase(env)
 
 const authTagLength = 16
 const sealedHeaderLength = 12 + authTagLength
@@ -115,7 +109,8 @@ const indexes = ['project', 'cycle', 'case_id', 'variant', 'execution_code', 'do
 const indexValues = item => [item.project, item.cycle, item.caseId, item.variant, item.execution, item.type,
   item.result, item.status, item.date || null]
 const unpack = row => ({
-  ...JSON.parse(open(row.payload, row.id + ':payload')), id: row.id, created: row.created, revision: row.revision
+  ...JSON.parse(open(row.payload, row.id + ':payload')), id: row.id, created: row.created, revision: row.revision,
+  executionId: row.execution_id
 })
 
 async function prepare(buffer) {
@@ -128,13 +123,15 @@ async function prepare(buffer) {
 
 async function insertEvidence(db, id, user, item, original, adjusted, mime) {
   const encoded = seal(JSON.stringify(item), id + ':payload')
+  const executionId = await resolveExecution(db, item)
   await db.execute(
-    'INSERT INTO qa_evidence (id,owner,payload,original,adjusted,mime,' + indexes.join(',') + ') VALUES (' +
-    Array(15).fill('?').join(',') + ')',
-    [id, user, encoded, seal(original, id + ':original'), seal(adjusted, id + ':adjusted'), mime, ...indexValues(item)])
+    'INSERT INTO qa_evidence (id,owner,payload,original,adjusted,mime,execution_id,' + indexes.join(',') + ') VALUES (' +
+    Array(16).fill('?').join(',') + ')',
+    [id, user, encoded, seal(original, id + ':original'), seal(adjusted, id + ':adjusted'), mime, executionId, ...indexValues(item)])
+  await refreshExecutionResult(db, executionId)
 }
 
-const publicFields = 'id,payload,created,revision'
+const publicFields = 'id,payload,created,revision,execution_id'
 async function evidence(id, columns = publicFields) {
   if (!uuid(id)) fail(404, 'Evidencia no encontrada.')
   const [[row]] = await pool.execute('SELECT ' + columns + ' FROM qa_evidence WHERE id=?', [id])
@@ -153,6 +150,7 @@ async function search(filters = {}, ids) {
   })) {
     if (typeof filters[field] === 'string' && filters[field].trim()) add(column + '=?', filters[field].trim())
   }
+  if (filters.noVariant === '1' && !filters.variant?.trim?.()) add('variant=?', '')
   if (dateOK(filters.from)) add('document_date>=?', filters.from)
   if (dateOK(filters.to)) add('document_date<=?', filters.to)
   if (ids) {
@@ -189,6 +187,11 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '64kb' }))
 const upload = multer({ limits: { fileSize: 14 * 1024 * 1024, files: 2, fields: 1, fieldSize: 36_000 } })
 const pictures = upload.fields([{ name: 'original', maxCount: 1 }, { name: 'adjusted', maxCount: 1 }])
+const maxMatrixImages = 5
+const matrixImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMatrixImages, fields: 1, fieldSize: 36_000 } })
+  .array('images', maxMatrixImages)
+const htmlReport = multer({ limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, fieldSize: 8_000 } })
+  .single('report')
 const throttle = (limit, minutes) => rateLimit({
   limit, windowMs: minutes * 60_000, handler: (_req, res) => res.status(429).json({ error: 'Demasiadas solicitudes. Reintenta en unos minutos.' })
 })
@@ -396,6 +399,358 @@ app.post('/api/ocr', edit, throttle(25, 5), upload.single('adjusted'), async (re
   }
 })
 
+app.get('/api/dashboard', async (req, res) => {
+  const { project, from, to } = req.query
+  if ((from && !dateOK(from)) || (to && !dateOK(to)) || (from && to && from > to)) {
+    fail(400, 'Revisa el rango de fechas.')
+  }
+  const byProject = typeof project === 'string' && Boolean(project)
+  const conditions = byProject ? ['e.project=?'] : []
+  const params = byProject ? [project] : []
+  const date = 'COALESCE(e.document_date, DATE(e.created))'
+  for (const [operator, value] of [['>=', from], ['<=', to]]) {
+    if (!value) continue
+    conditions.push(date + operator + '?')
+    params.push(value)
+  }
+  const [projects] = await pool.query('SELECT name AS project FROM qa_projects ORDER BY name')
+  const [[matrix]] = await pool.execute(`SELECT COUNT(*) AS total
+    FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
+    ${byProject ? 'WHERE l.project=?' : ''}`, byProject ? [project] : [])
+  const [rows] = await pool.execute(`SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,
+      e.execution_code AS execution,e.execution_id AS executionId,
+      x.project_id AS projectId,x.matrix_case_id AS matrixCaseId,x.executed_at AS executedAt,x.result AS executionResult,
+      e.result,e.status,COUNT(*) AS evidenceCount,MAX(${date}) AS lastDate
+      FROM qa_evidence e LEFT JOIN qa_executions x ON x.id=e.execution_id
+      ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
+      GROUP BY e.project,e.cycle,e.case_id,e.variant,e.execution_code,e.execution_id,
+        x.project_id,x.matrix_case_id,x.executed_at,x.result,e.result,e.status ORDER BY lastDate DESC`, params)
+  const executions = new Map()
+  const cases = new Set()
+  let evidenceCount = 0
+  const resultCounts = Object.fromEntries(results.map(result => [result, 0]))
+  resultCounts.Mixto = 0
+  for (const row of rows) {
+    const { project, cycle, caseId, variant, execution, executionId, projectId, matrixCaseId, executedAt, executionResult, lastDate } = row
+    const key = executionId ?? JSON.stringify([project, cycle, caseId, variant, execution])
+    cases.add(JSON.stringify([project, caseId]))
+    if (!executions.has(key)) {
+      executions.set(key, { project, cycle, caseId, variant, execution, executionId, projectId, matrixCaseId,
+        executedAt, executionResult, lastDate, evidenceCount: 0, inReview: false, results: [] })
+    }
+    const entry = executions.get(key)
+    const count = Number(row.evidenceCount)
+    entry.evidenceCount += count
+    evidenceCount += count
+    entry.inReview ||= row.status === 'Pendiente'
+    if (!entry.results.includes(row.result)) entry.results.push(row.result)
+  }
+  const items = [...executions.values()]
+  let inReview = 0
+  for (const entry of items) {
+    if (entry.inReview) inReview++
+    const result = entry.results.length === 1 ? entry.results[0] : 'Mixto'
+    if (Object.hasOwn(resultCounts, result)) resultCounts[result]++
+  }
+  const page = Math.min(Math.max(1, parseInt(req.query.page, 10) || 1), Math.ceil(items.length / 24) || 1)
+  res.json({ projects: projects.map(row => row.project), totalCases: evidenceCount + Number(matrix.total),
+    plannedCases: Number(matrix.total), evidenceCount,
+    cases: cases.size, total: items.length, inReview, resultCounts,
+    page, items: items.slice((page - 1) * 24, page * 24) })
+})
+
+function matrixText(value, label, max = 120, required = false) {
+  if (typeof value !== 'string' || value.length > max || (required && !value.trim())) {
+    fail(400, 'Revisa el campo ' + label + '.')
+  }
+  return scrub(value.trim())
+}
+
+function externalLink(value = '', label) {
+  if (typeof value !== 'string' || value.length > 2048) fail(400, 'Revisa ' + label + '.')
+  if (!value.trim()) return ''
+  let url
+  try { url = new URL(value.trim()) } catch { fail(400, 'Ingresa una URL HTTPS válida en ' + label + '.') }
+  if (url.protocol !== 'https:' || url.username || url.password || url.href.length > 2048) {
+    fail(400, 'Ingresa una URL HTTPS válida en ' + label + '.')
+  }
+  return url.href
+}
+
+async function saveJiraLink(db, type, id, url) {
+  const [table, column] = type === 'lab'
+    ? ['qa_functional_lab_jira', 'lab_id'] : ['qa_functional_case_jira', 'case_id']
+  if (!url) {
+    await db.execute(`DELETE FROM ${table} WHERE ${column}=?`, [id])
+    return
+  }
+  await db.execute(`INSERT INTO ${table} (${column},url) VALUES (?,?) ON DUPLICATE KEY UPDATE url=?`, [id, url, url])
+}
+
+async function matrixChange(work, conflict) {
+  try {
+    await transaction(work)
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') fail(409, conflict)
+    throw error
+  }
+}
+
+async function functionalLab(id, db = pool) {
+  if (!uuid(id)) fail(404, 'Laboratorio no encontrado.')
+  const [[lab]] = await db.execute('SELECT id,project,project_id AS projectId,cycle,allure_url AS allureUrl FROM qa_functional_labs WHERE id=?'
+    + (db === pool ? '' : ' FOR UPDATE'), [id])
+  if (!lab) fail(404, 'Laboratorio no encontrado.')
+  return lab
+}
+
+async function hasMatrixEvidence(db, lab, item) {
+  const [[row]] = await db.execute('SELECT 1 FROM qa_evidence WHERE project=? AND cycle=?'
+    + (item ? ' AND case_id=? AND variant=?' : '') + ' LIMIT 1',
+  [lab.project, lab.cycle, ...(item ? [item.caseId, item.variant] : [])])
+  return Boolean(row)
+}
+
+app.get('/api/functional-labs', async (_req, res) => {
+  const [labs] = await pool.query(`SELECT l.id,l.project,l.project_id AS projectId,l.cycle,l.allure_url AS allureUrl,j.url AS jiraProjectUrl,
+    (SELECT COUNT(*) FROM qa_functional_cases c WHERE c.lab_id=l.id) AS caseCount
+    FROM qa_functional_labs l LEFT JOIN qa_functional_lab_jira j ON j.lab_id=l.id ORDER BY l.project,l.cycle`)
+  res.json(labs)
+})
+
+app.get('/api/functional-labs/:id', async (req, res) => {
+  const lab = await functionalLab(req.params.id)
+  const [[jira]] = await pool.execute('SELECT url FROM qa_functional_lab_jira WHERE lab_id=?', [lab.id])
+  const [cases] = await pool.execute(`SELECT c.id,c.case_id AS caseId,c.variant,c.name,c.steps,c.expected,j.url AS jiraTicketUrl,
+    (SELECT COUNT(*) FROM qa_evidence e WHERE e.project=? AND e.cycle=? AND e.case_id=c.case_id AND e.variant=c.variant) AS evidenceCount
+    FROM qa_functional_cases c LEFT JOIN qa_functional_case_jira j ON j.case_id=c.id
+    WHERE c.lab_id=? ORDER BY c.case_id,c.variant`, [lab.project, lab.cycle, lab.id])
+  res.json({ ...lab, jiraProjectUrl: jira?.url ?? null, cases })
+})
+
+app.post('/api/functional-labs', edit, async (req, res) => {
+  const { project, cycle, allureUrl, jiraProjectUrl } = req.body ?? {}
+  const id = randomUUID()
+  const lab = [id, matrixText(project, 'Proyecto', 120, true), matrixText(cycle, 'Laboratorio', 120, true),
+    externalLink(allureUrl, 'la URL de Allure')]
+  const jira = externalLink(jiraProjectUrl, 'la URL del proyecto en Jira')
+  await matrixChange(async db => {
+    const projectId = await resolveProject(db, lab[1])
+    await db.execute('INSERT INTO qa_functional_labs (id,project,cycle,allure_url,project_id) VALUES (?,?,?,?,?)', [...lab, projectId])
+    if (jira) await saveJiraLink(db, 'lab', id, jira)
+    await audit(db, req.user.id, 'functional.lab.create', id)
+  }, 'Ya existe un laboratorio con ese nombre en el proyecto.')
+  res.status(201).json({ id })
+})
+
+app.put('/api/functional-labs/:id/allure', edit, async (req, res) => {
+  const url = externalLink(req.body?.allureUrl, 'la URL de Allure')
+  await transaction(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    await db.execute('UPDATE qa_functional_labs SET allure_url=? WHERE id=?', [url, lab.id])
+    await audit(db, req.user.id, 'functional.lab.allure', lab.id)
+  })
+  res.json({ id: req.params.id })
+})
+
+app.put('/api/functional-labs/:id', edit, async (req, res) => {
+  const { project, cycle, allureUrl, jiraProjectUrl } = req.body ?? {}
+  const nextProject = matrixText(project, 'Proyecto', 120, true)
+  const nextCycle = matrixText(cycle, 'Laboratorio', 120, true)
+  const url = externalLink(allureUrl, 'la URL de Allure')
+  const jira = externalLink(jiraProjectUrl, 'la URL del proyecto en Jira')
+  await matrixChange(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    if ((lab.project !== nextProject || lab.cycle !== nextCycle) && await hasMatrixEvidence(db, lab)) {
+      fail(409, 'El proyecto y ciclo identifican las evidencias vinculadas. Puedes editar los enlaces.')
+    }
+    const projectId = await resolveProject(db, nextProject)
+    await db.execute('UPDATE qa_functional_labs SET project=?,cycle=?,allure_url=?,project_id=? WHERE id=?',
+      [nextProject, nextCycle, url, projectId, lab.id])
+    if (jiraProjectUrl !== undefined) await saveJiraLink(db, 'lab', lab.id, jira)
+    await audit(db, req.user.id, 'functional.lab.update', lab.id)
+  }, 'Ya existe un laboratorio con ese nombre en el proyecto.')
+  res.json({ id: req.params.id })
+})
+
+app.delete('/api/functional-labs/:id', edit, async (req, res) => {
+  await transaction(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    await db.execute('DELETE FROM qa_functional_cases WHERE lab_id=?', [lab.id])
+    await db.execute('DELETE FROM qa_functional_labs WHERE id=?', [lab.id])
+    await audit(db, req.user.id, 'functional.lab.delete', lab.id)
+  })
+  res.status(204).end()
+})
+
+app.post('/api/functional-labs/:id/cases', edit, async (req, res) => {
+  const { caseId, variant = '', name, steps = '', expected = '', jiraTicketUrl } = req.body ?? {}
+  const id = randomUUID()
+  const values = [matrixText(caseId, 'ID de caso', 120, true), matrixText(variant, 'Variante'),
+    matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000), matrixText(expected, 'Resultado esperado', 4000)]
+  const jira = externalLink(jiraTicketUrl, 'la URL del ticket en Jira')
+  await matrixChange(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    await db.execute('INSERT INTO qa_functional_cases (id,lab_id,case_id,variant,name,steps,expected) VALUES (?,?,?,?,?,?,?)', [id, lab.id, ...values])
+    await associateCase(db, lab, id, values[0], values[1])
+    if (jira) await saveJiraLink(db, 'case', id, jira)
+    await audit(db, req.user.id, 'functional.case.create', id)
+  }, 'Ese caso y variante ya existen en el laboratorio.')
+  res.status(201).json({ id })
+})
+
+app.put('/api/functional-labs/:id/cases/:case', edit, async (req, res) => {
+  const id = req.params.case
+  if (!uuid(id)) fail(404, 'Caso no encontrado.')
+  const { caseId, variant, name, steps = '', expected = '', jiraTicketUrl } = req.body ?? {}
+  const values = [matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000),
+    matrixText(expected, 'Resultado esperado', 4000)]
+  const jira = externalLink(jiraTicketUrl, 'la URL del ticket en Jira')
+  await matrixChange(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    const [[item]] = await db.execute('SELECT case_id AS caseId,variant FROM qa_functional_cases WHERE id=? AND lab_id=?', [id, lab.id])
+    if (!item) fail(404, 'Caso no encontrado.')
+    const nextCase = caseId === undefined ? item.caseId : matrixText(caseId, 'ID de caso', 120, true)
+    const nextVariant = variant === undefined ? item.variant : matrixText(variant, 'Variante')
+    if ((nextCase !== item.caseId || nextVariant !== item.variant) && await hasMatrixEvidence(db, lab, item)) {
+      fail(409, 'El ID de caso y la variante identifican las evidencias vinculadas.')
+    }
+    await db.execute('UPDATE qa_functional_cases SET name=?,steps=?,expected=?,case_id=?,variant=? WHERE id=? AND lab_id=?',
+      [...values, nextCase, nextVariant, id, lab.id])
+    await associateCase(db, lab, id, nextCase, nextVariant)
+    if (jiraTicketUrl !== undefined) await saveJiraLink(db, 'case', id, jira)
+    await audit(db, req.user.id, 'functional.case.update', id)
+  }, 'Ese caso y variante ya existen en el laboratorio.')
+  res.json({ id })
+})
+
+app.delete('/api/functional-labs/:id/cases/:case', edit, async (req, res) => {
+  const id = req.params.case
+  if (!uuid(id)) fail(404, 'Caso no encontrado.')
+  await transaction(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    const [result] = await db.execute('DELETE FROM qa_functional_cases WHERE id=? AND lab_id=?', [id, lab.id])
+    if (!result.affectedRows) fail(404, 'Caso no encontrado.')
+    await audit(db, req.user.id, 'functional.case.delete', id)
+  })
+  res.status(204).end()
+})
+
+app.post('/api/functional-labs/:id/cases/:case/evidences', edit, matrixImages, async (req, res) => {
+  const caseKey = req.params.case
+  if (!uuid(caseKey)) fail(404, 'Caso no encontrado.')
+  if (!req.files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
+  const body = readEvidenceData(req)
+  const images = []
+  for (const { buffer } of req.files) {
+    const image = await prepare(buffer)
+    images.push({ id: randomUUID(), buffer, ...image })
+  }
+  await transaction(async db => {
+    const lab = await functionalLab(req.params.id, db)
+    const [[candidate]] = await db.execute('SELECT case_id AS caseId,variant FROM qa_functional_cases WHERE id=? AND lab_id=?',
+      [caseKey, lab.id])
+    if (!candidate) fail(404, 'Caso no encontrado.')
+    const item = normalize({ ...body, ...candidate, project: lab.project, cycle: lab.cycle, masks: [] })
+    for (const [index, image] of images.entries()) {
+      const suffix = images.length > 1 ? ' (' + (index + 1) + '/' + images.length + ')' : ''
+      const name = item.name.slice(0, 120 - suffix.length) + suffix
+      await insertEvidence(db, image.id, req.user.id, { ...item, name }, image.buffer, image.jpeg, image.mime)
+      await audit(db, req.user.id, 'evidence.create', image.id)
+    }
+    await notify(db, req.user.id, 'Imágenes guardadas: ' + images.length + ' · ' + item.status)
+  })
+  res.status(201).json({ ids: images.map(image => image.id) })
+})
+
+const testSections = {
+  'non-functional': ['No funcional'],
+  security: ['Inspección de código', 'Detección de secretos', 'Pentest', 'Análisis de dependencias']
+}
+
+function recordCategories(section) {
+  if (!Object.hasOwn(testSections, section)) fail(404, 'Sección de pruebas no encontrada.')
+  return testSections[section]
+}
+
+app.get('/api/test-records/:section', async (req, res) => {
+  const { section } = req.params
+  const categories = recordCategories(section)
+  const [items] = await pool.execute(`SELECT id,project,project_id AS projectId,name,category,result,created,(report IS NOT NULL) AS hasReport
+    FROM qa_test_records WHERE section=? ORDER BY created DESC,id`, [section])
+  res.json({ categories, items })
+})
+
+app.post('/api/test-records/:section', edit, htmlReport, async (req, res) => {
+  const { section } = req.params
+  const categories = recordCategories(section)
+  let data
+  try { data = JSON.parse(req.body?.data) } catch { fail(400, 'Faltan los datos de la prueba.') }
+  const { name, project, category, result } = data ?? {}
+  if (!categories.includes(category) || !results.includes(result)) fail(400, 'Revisa el tipo y el resultado de la prueba.')
+  const id = randomUUID()
+  const values = [id, req.user.id, section, matrixText(project, 'Proyecto', 120, true),
+    matrixText(name, 'Nombre', 120, true), category, result]
+  const file = req.file
+  if (file && (!/\.html?$/i.test(file.originalname) || !file.size || file.buffer.includes(0))) {
+    fail(400, 'Adjunta un archivo HTML válido.')
+  }
+  const report = file ? seal(file.buffer, id + ':test-report') : null
+  await transaction(async db => {
+    const projectId = await resolveProject(db, values[3])
+    await db.execute('INSERT INTO qa_test_records (id,owner,section,project,name,category,result,report,project_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      [...values, report, projectId])
+    await audit(db, req.user.id, 'test.record.create', id)
+  })
+  res.status(201).json({ id })
+})
+
+app.get('/api/test-records/:section/:id/report', async (req, res) => {
+  const { section, id } = req.params
+  recordCategories(section)
+  if (!uuid(id)) fail(404, 'Reporte HTML no encontrado.')
+  const [[row]] = await pool.execute('SELECT report FROM qa_test_records WHERE section=? AND id=?', [section, id])
+  if (!row?.report) fail(404, 'Reporte HTML no encontrado.')
+  const originalBytes = open(row.report, id + ':test-report')
+  if (req.query.view === 'download') {
+    if (section !== 'non-functional') fail(404, 'Descarga no disponible.')
+    if (req.method !== 'HEAD') await audit(pool, req.user.id, 'test.record.report.download', id)
+    res.attachment('reporte-original.html').type('application/octet-stream').send(originalBytes)
+    return
+  }
+  const source = originalBytes.toString('utf8')
+  if (req.query.view === 'original') {
+    const original = renderOriginalK6Report(source)
+    if (!original) fail(404, 'La vista original de k6 no está disponible para este archivo.')
+    if (req.method === 'HEAD') return res.status(204).end()
+    await audit(pool, req.user.id, 'test.record.report.original', id)
+    res.set('Content-Security-Policy', k6OriginalPolicy).type('html').send(original)
+    return
+  }
+  const report = renderK6Report(source) || sanitizeHtml(source, {
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'caption', 'details', 'summary'],
+    allowedAttributes: { '*': ['title'], th: ['scope', 'colspan', 'rowspan'], td: ['colspan', 'rowspan'],
+      img: ['src', 'alt', 'width', 'height'] },
+    allowedSchemes: [],
+    allowedSchemesByTag: { img: ['data'] },
+    allowProtocolRelative: false,
+    exclusiveFilter: frame => frame.tag === 'img' && !/^data:image\/(png|jpeg|webp|gif);base64,/i.test(frame.attribs.src ?? '')
+  })
+  await audit(pool, req.user.id, 'test.record.report.view', id)
+  res.set('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'")
+  res.type('html').send(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <title>Reporte de prueba</title><style>
+      body { font: 15px/1.5 system-ui, sans-serif; padding: 12px; margin: 0; overflow-wrap: anywhere; }
+      table { border-collapse: collapse; } td, th { border: 1px solid #cdd8d0; padding: .4rem .6rem; text-align: left; }
+      img { max-width: 100%; height: auto; } pre { white-space: pre-wrap; }
+      .k6-stats, .k6-charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+      .k6-stats div, .k6-chart { margin: 0; padding: 12px; border: 1px solid #dbe5df; border-radius: 8px; }
+      .k6-stats strong { display: block; font-size: 1.45rem; } .k6-chart svg { display: block; width: 100%; }
+      .k6-chart figcaption, .k6-axis { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+      .k6-chart span { color: #4c6055; font-size: .85rem; }
+    </style><body>${report || '<p>El reporte no contiene información estática para mostrar.</p>'}</body></html>`)
+})
+
 app.get('/api/evidences', async (req, res) => {
   const rows = await search(req.query)
   const page = Math.max(1, Math.min(100000, parseInt(req.query.page, 10) || 1))
@@ -431,9 +786,12 @@ app.post('/api/evidences', edit, pictures, async (req, res) => {
   res.status(201).json({ id })
 })
 
+function readEvidenceData(req) {
+  try { return JSON.parse(req.body?.data) } catch { fail(400, 'Faltan los datos de la evidencia.') }
+}
+
 function readUpload(req) {
-  let body
-  try { body = JSON.parse(req.body?.data) } catch { fail(400, 'Faltan los datos de la evidencia.') }
+  const body = readEvidenceData(req)
   return { item: normalize(body), revision: body.revision, original: req.files?.original?.[0]?.buffer,
     adjusted: req.files?.adjusted?.[0]?.buffer }
 }
@@ -448,10 +806,14 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
   if (image) args.push(seal(image.jpeg, id + ':adjusted'))
   if (!uuid(id) || !Number.isInteger(revision)) fail(400, 'Revisión de evidencia inválida.')
   await transaction(async db => {
-    const [updated] = await db.execute('UPDATE qa_evidence SET payload=?,'
+    const [[previous]] = await db.execute('SELECT execution_id FROM qa_evidence WHERE id=? AND revision=? FOR UPDATE', [id, revision])
+    if (!previous) fail(409, 'La evidencia cambió. Vuelve a abrirla antes de editar.')
+    const executionId = await resolveExecution(db, item)
+    await db.execute('UPDATE qa_evidence SET execution_id=?,payload=?,'
       + indexes.map(column => column + '=?').join(',') + alternatives
-      + ',revision=revision+1 WHERE id=? AND revision=?', [...args, id, revision])
-    if (!updated.affectedRows) fail(409, 'La evidencia cambió. Vuelve a abrirla antes de editar.')
+      + ',revision=revision+1 WHERE id=? AND revision=?', [executionId, ...args, id, revision])
+    await refreshExecutionResult(db, executionId)
+    if (previous.execution_id !== executionId) await refreshExecutionResult(db, previous.execution_id)
     await audit(db, req.user.id, 'evidence.edit', id)
     await notify(db, req.user.id, 'Evidencia actualizada · ' + item.status)
   })
@@ -461,8 +823,10 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
 app.delete('/api/evidences/:id', admin, async (req, res) => {
   const { id } = req.params
   await transaction(async db => {
-    const [deleted] = await db.execute('DELETE FROM qa_evidence WHERE id=?', [id])
-    if (!deleted.affectedRows) fail(404, 'Evidencia no encontrada.')
+    const [[previous]] = await db.execute('SELECT execution_id FROM qa_evidence WHERE id=? FOR UPDATE', [id])
+    if (!previous) fail(404, 'Evidencia no encontrada.')
+    await db.execute('DELETE FROM qa_evidence WHERE id=?', [id])
+    await refreshExecutionResult(db, previous.execution_id)
     await audit(db, req.user.id, 'evidence.delete', id)
     await notify(db, req.user.id, 'Evidencia eliminada')
   })
@@ -625,7 +989,13 @@ app.patch('/api/users/:id', admin, async (req, res) => {
 
 app.use('/api', (_req, _res) => fail(404, 'Ruta no encontrada.'))
 if (env.SERVE_FRONTEND !== '0') app.use(express.static(fileURLToPath(new URL('../frontend', import.meta.url))))
-app.use((error, _req, res, _next) => {
+app.use((error, req, res, _next) => {
+  if (error instanceof multer.MulterError && req.route?.path === '/api/test-records/:section') {
+    return res.status(400).json({ error: 'Adjunta un archivo HTML de hasta 2 MB.' })
+  }
+  if (error instanceof multer.MulterError && req.route?.path === '/api/functional-labs/:id/cases/:case/evidences') {
+    return res.status(400).json({ error: 'Selecciona hasta ' + maxMatrixImages + ' imágenes de 8 MB cada una.' })
+  }
   if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Revisa el tamaño y número de imágenes (14 MB por archivo).' })
   if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe un usuario con ese correo.' })
   const status = error.status >= 400 && error.status < 600 ? error.status : 500
@@ -634,10 +1004,8 @@ app.use((error, _req, res, _next) => {
 })
 
 async function initialize() {
-  if (env.DB_INIT !== '0') {
-    const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8')
-    for (const statement of schema.split(';').map(value => value.trim()).filter(Boolean)) await pool.query(statement)
-  }
+  if (env.DB_INIT !== '0') await migrate(pool)
+  else await requireMigrations(pool)
   if (production && env.DEMO_MODE === '1') throw new Error('Desactiva DEMO_MODE en producción.')
   const demo = env.DEMO_MODE === '1'
   const email = env.ADMIN_EMAIL || (demo ? 'admin@evitest.test' : '')

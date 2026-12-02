@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { before, test } from 'node:test'
+import { gzipSync } from 'node:zlib'
 import sharp from 'sharp'
 
 const origin = process.env.TEST_ORIGIN
@@ -152,6 +153,201 @@ test('un editor guarda y exporta una evidencia y el administrador puede eliminar
   await editor(path, 404)
   const audit = await (await admin('/audit')).json()
   assert.ok(audit.some(entry => entry.action === 'evidence.delete' && entry.entity === id))
+})
+
+test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', async () => {
+  const lab = { project: 'Proyecto de matriz', cycle: 'Laboratorio POS', allureUrl: 'https://example.test/allure/',
+    jiraProjectUrl: 'https://jira.example.test/projects/POS' }
+  const matrixCase = { caseId: 'TC-001', name: 'Venta', steps: 'Pagar', expected: 'Boleta emitida',
+    jiraTicketUrl: 'https://jira.example.test/browse/POS-1' }
+  await viewer('/functional-labs', 403, { method: 'POST', data: lab })
+  await editor('/functional-labs', 400, { method: 'POST', data: { ...lab, allureUrl: 'javascript:alert(1)' } })
+  await editor('/functional-labs', 400, { method: 'POST', data: { ...lab, jiraProjectUrl: 'http://jira.example.test/projects/POS' } })
+  const { id } = await (await editor('/functional-labs', 201, { method: 'POST', data: lab })).json()
+  const path = '/functional-labs/' + id
+  const projectQuery = '/dashboard?' + new URLSearchParams({ project: lab.project })
+  assert.equal((await (await viewer(projectQuery)).json()).totalCases, 0)
+  await editor('/functional-labs', 409, { method: 'POST', data: lab })
+  await editor(path, 200, { method: 'PUT', data: { ...lab, cycle: 'Laboratorio renombrado' } })
+  await editor(path, 200, { method: 'PUT', data: lab })
+  await editor(path + '/cases', 400, { method: 'POST', data: { ...matrixCase, jiraTicketUrl: 'javascript:alert(1)' } })
+  const { id: caseId } = await (await editor(path + '/cases', 201, { method: 'POST', data: matrixCase })).json()
+  await editor(path + '/cases', 409, { method: 'POST', data: matrixCase })
+  const updatedTicket = 'https://jira.example.test/browse/POS-2'
+  await editor(path + '/cases/' + caseId, 200, {
+    method: 'PUT', data: { ...matrixCase, name: 'Venta aprobada', jiraTicketUrl: updatedTicket }
+  })
+  for (const [variant, result, status] of [
+    ['', 'Aprobado', 'Confirmada'], ['', 'Fallido', 'Pendiente'], ['Otra', 'Aprobado', 'Confirmada']
+  ]) {
+    const document = { ...lab, caseId: matrixCase.caseId, name: 'Evidencia de matriz', type: 'Boleta', variant,
+      date: '2026-05-03', result, status }
+    await editor('/evidences', 201, { method: 'POST', data: upload('data', JSON.stringify(document), 'original') })
+  }
+  const detail = await (await viewer(path)).json()
+  assert.equal(detail.allureUrl, lab.allureUrl)
+  assert.equal(detail.jiraProjectUrl, lab.jiraProjectUrl)
+  assert.equal(detail.cases[0].jiraTicketUrl, updatedTicket)
+  assert.equal(detail.cases[0].name, 'Venta aprobada')
+  assert.equal(Number(detail.cases[0].evidenceCount), 2)
+  const filter = new URLSearchParams({ project: lab.project, from: '2026-05-03', to: '2026-05-03' })
+  const dashboard = await (await viewer('/dashboard?' + filter)).json()
+  assert.equal(dashboard.totalCases, 4)
+  assert.equal(dashboard.plannedCases, 1)
+  assert.equal(dashboard.evidenceCount, 3)
+  assert.equal(dashboard.total, 2)
+  assert.equal(dashboard.cases, 1)
+  assert.equal(dashboard.inReview, 1)
+  assert.equal(dashboard.resultCounts.Mixto, 1)
+  const linked = dashboard.items.find(item => !item.variant)
+  assert.equal(linked.projectId, detail.projectId)
+  assert.equal(linked.matrixCaseId, caseId)
+  assert.equal(linked.executionResult, 'Mixto')
+  const evidenceList = await (await viewer('/evidences?' + new URLSearchParams({
+    project: lab.project, cycle: lab.cycle, caseId: matrixCase.caseId, noVariant: '1'
+  }))).json()
+  assert.equal(evidenceList.total, 2)
+  assert.ok(evidenceList.items.every(item => item.executionId === linked.executionId))
+  const changed = evidenceList.items.find(item => item.result === 'Fallido')
+  const revision = new FormData()
+  revision.append('data', JSON.stringify({ ...changed, result: 'Aprobado' }))
+  await editor('/evidences/' + changed.id, 200, { method: 'PUT', data: revision })
+  const refreshed = await (await viewer('/dashboard?' + filter)).json()
+  assert.equal(refreshed.items.find(item => item.executionId === linked.executionId).executionResult, 'Aprobado')
+  const emptyPeriod = await (await viewer('/dashboard?' + new URLSearchParams({
+    project: lab.project, from: '2026-05-04'
+  }))).json()
+  assert.equal(emptyPeriod.totalCases, 1)
+  assert.equal(emptyPeriod.total, 0)
+  await editor(path + '/cases', 201, { method: 'POST', data: { ...matrixCase, caseId: 'TC-003' } })
+  const combined = await (await viewer('/dashboard?' + filter)).json()
+  assert.equal(combined.totalCases, 5)
+  assert.equal(combined.cases, 1)
+  await editor(path, 409, { method: 'PUT', data: { ...lab, cycle: 'Ciclo con evidencias' } })
+  await editor(path + '/cases/' + caseId, 409, { method: 'PUT', data: { ...matrixCase, caseId: 'TC-002' } })
+  await editor(path, 200, { method: 'PUT', data: { ...lab, jiraProjectUrl: '' } })
+  await editor(path + '/cases/' + caseId, 200, { method: 'PUT', data: { ...matrixCase, jiraTicketUrl: '' } })
+  const cleared = await (await viewer(path)).json()
+  assert.equal(cleared.jiraProjectUrl, null)
+  assert.equal(cleared.cases[0].jiraTicketUrl, null)
+  await viewer(path + '/cases/' + caseId, 403, { method: 'DELETE' })
+  await editor(path + '/cases/' + caseId, 204, { method: 'DELETE' })
+  await editor(path + '/cases', 201, { method: 'POST', data: matrixCase })
+  await viewer(path, 403, { method: 'DELETE' })
+  await editor(path, 204, { method: 'DELETE' })
+  await viewer(path, 404)
+  assert.equal((await (await viewer('/evidences/' + evidenceList.items[0].id)).json()).caseId, matrixCase.caseId)
+  const preserved = await (await viewer('/dashboard?' + filter)).json()
+  assert.equal(preserved.totalCases, 3)
+  assert.equal(preserved.items.find(item => item.executionId === linked.executionId).matrixCaseId, null)
+})
+
+test('un caso registra todas las imágenes del lote o ninguna', async () => {
+  const lab = { project: 'Proyecto de carga múltiple', cycle: 'Laboratorio de imágenes' }
+  const { id } = await (await editor('/functional-labs', 201, { method: 'POST', data: lab })).json()
+  const path = '/functional-labs/' + id
+  const { id: caseId } = await (await editor(path + '/cases', 201, { method: 'POST', data: {
+    caseId: 'IMG-1', variant: 'PV', name: 'Compra con evidencia'
+  } })).json()
+  const uploadPath = path + '/cases/' + caseId + '/evidences'
+  function batch(sources) {
+    const form = new FormData()
+    form.append('data', JSON.stringify({ name: 'Compra registrada', type: 'Otro', execution: '2',
+      result: 'Aprobado', status: 'Pendiente', project: 'Otro proyecto', caseId: 'Otro caso' }))
+    for (const source of sources) form.append('images', new Blob([source], { type: 'image/png' }), 'captura.png')
+    return form
+  }
+  await viewer(uploadPath, 403, { method: 'POST', data: batch([image]) })
+  await editor(uploadPath, 400, { method: 'POST', data: batch([image, 'imagen inválida']) })
+  await editor(uploadPath, 400, { method: 'POST', data: batch(Array(6).fill(image)) })
+  assert.equal(Number((await (await viewer(path)).json()).cases[0].evidenceCount), 0)
+  const { ids } = await (await editor(uploadPath, 201, { method: 'POST', data: batch([image, image]) })).json()
+  assert.equal(ids.length, 2)
+  assert.equal(new Set(ids).size, 2)
+  for (const [index, evidenceId] of ids.entries()) {
+    const entry = await (await viewer('/evidences/' + evidenceId)).json()
+    assert.equal(entry.name, 'Compra registrada (' + (index + 1) + '/2)')
+    assert.equal(entry.project, lab.project)
+    assert.equal(entry.cycle, lab.cycle)
+    assert.equal(entry.caseId, 'IMG-1')
+    assert.equal(entry.variant, 'PV')
+    assert.equal(entry.execution, '2')
+    assert.equal(entry.status, 'Pendiente')
+    const original = await viewer('/evidences/' + evidenceId + '/image/original')
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()), image)
+  }
+  assert.equal(Number((await (await viewer(path)).json()).cases[0].evidenceCount), 2)
+  await editor(path, 204, { method: 'DELETE' })
+})
+
+test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada', async () => {
+  const security = '/test-records/security'
+  const nonFunctional = '/test-records/non-functional'
+  const metadata = { project: 'Proyecto QA', name: 'Informe de código', category: 'Inspección de código', result: 'Aprobado' }
+  function report(fields, filename = 'reporte.html') {
+    const form = new FormData()
+    form.append('data', JSON.stringify(fields))
+    if (filename) form.append('report', new Blob(['<h1>Informe estático</h1><table><tr><td>Detalle</td></tr></table>'
+      + '<script>contenidoActivo()</script><img src="https://example.test/track" onload="contenidoActivo()">'
+      + '<a href="https://example.test">enlace</a>'], { type: 'text/html' }), filename)
+    return form
+  }
+  await viewer(security, 403, { method: 'POST', data: report(metadata) })
+  await editor(nonFunctional, 400, { method: 'POST', data: report(metadata) })
+  await editor(security, 400, { method: 'POST', data: report(metadata, 'reporte.txt') })
+  const { id } = await (await editor(security, 201, { method: 'POST', data: report(metadata) })).json()
+  const { id: withoutReport } = await (await editor(nonFunctional, 201, { method: 'POST',
+    data: report({ ...metadata, name: 'Rendimiento de caja', category: 'No funcional' }, null) })).json()
+  const items = await (await viewer(security)).json()
+  assert.equal(items.items.length, 1)
+  assert.ok(items.items[0].hasReport)
+  assert.ok(items.categories.includes('Detección de secretos'))
+  await viewer(nonFunctional + '/' + withoutReport + '/report', 404)
+  await viewer(nonFunctional + '/' + id + '/report', 404)
+  const reportPath = security + '/' + id + '/report'
+  await client()(reportPath, 401)
+  const preview = await viewer(reportPath)
+  assert.match(preview.headers.get('content-security-policy'), /sandbox; default-src 'none'/)
+  const html = await preview.text()
+  assert.match(html, /<h1>Informe estático<\/h1>/)
+  assert.match(html, /<td>Detalle<\/td>/)
+  assert.doesNotMatch(html, /contenidoActivo|example\.test|<script/)
+  await viewer(reportPath + '?view=original', 404, { method: 'HEAD' })
+  await viewer(reportPath + '?view=original', 404)
+
+  const k6Events = [
+    { event: 'param', data: { aggregates: { counter: ['count', 'rate'], gauge: ['value'], rate: ['rate'], trend: ['p(95)'] } } },
+    { event: 'metric', data: { time: { type: 'gauge', contains: 'time' } } },
+    { event: 'start', data: [[1000]] },
+    { event: 'metric', data: { vus: { type: 'gauge' }, http_reqs: { type: 'counter' },
+      http_req_failed: { type: 'rate' }, http_req_duration: { type: 'trend', contains: 'time' } } },
+    { event: 'snapshot', data: [[240], [0.01], [50, 5], [11000], [20]] },
+    { event: 'snapshot', data: [[310], [0.03], [75, 7.5], [21000], [40]] },
+    { event: 'cumulative', data: [[290], [0.02], [125, 6.25], [21000], [40]] },
+    { event: 'threshold', data: { http_req_failed: ['rate<0.01'] } }
+  ]
+  const embedded = gzipSync(k6Events.map(event => JSON.stringify(event)).join('\n')).toString('base64')
+  const file = new Blob(['<script type="module">contenidoActivo()</script>'
+    + '<script id="data" type="application/json; charset=utf-8; gzip; base64">' + embedded + '</script>'], { type: 'text/html' })
+  const body = new FormData()
+  body.append('data', JSON.stringify({ ...metadata, name: 'Rendimiento k6', category: 'No funcional' }))
+  body.append('report', file, 'k6.html')
+  const { id: k6Id } = await (await editor(nonFunctional, 201, { method: 'POST', data: body })).json()
+  const k6 = await (await viewer(nonFunctional + '/' + k6Id + '/report')).text()
+  assert.match(k6, /<h1>Reporte k6<\/h1>/)
+  assert.match(k6, /Solicitudes HTTP<\/span><strong>125<\/strong>/)
+  assert.match(k6, /Latencia p95<\/span><strong>290 ms<\/strong>/)
+  assert.match(k6, /<polyline/)
+  assert.match(k6, /rate&lt;0\.01/)
+  assert.doesNotMatch(k6, /contenidoActivo|<script/)
+  await viewer(nonFunctional + '/' + k6Id + '/report?view=original', 404)
+  const downloadPath = nonFunctional + '/' + k6Id + '/report?view=download'
+  await client()(downloadPath, 401)
+  const download = await viewer(downloadPath)
+  assert.match(download.headers.get('content-disposition'), /^attachment;.*reporte-original\.html/)
+  assert.match(download.headers.get('content-type'), /^application\/octet-stream/)
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), Buffer.from(await file.arrayBuffer()))
+  await viewer(reportPath + '?view=download', 404)
 })
 
 test('administración de cuentas valida altas, duplicados y revoca sesiones al cambiar permisos', async () => {

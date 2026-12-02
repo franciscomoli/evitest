@@ -73,6 +73,110 @@ async function createAccount(role, email, password) {
   await until(() => evaluate('return document.querySelector("main").textContent.includes(arguments[0])', email), 'El usuario no apareció en la lista')
 }
 
+test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia', async () => {
+  await webdriver(session + '/url', 'POST', { url: origin })
+  await login('admin@evitest.test', 'EvitestDemo2026!')
+  await click('[data-view=dashboard]')
+  await heading('Dashboard')
+  await shown('#dashboard-filters')
+  await click('[data-view=functional]')
+  await shown('#new-lab')
+  await click('#new-lab')
+  await type('#lab-form [name=project]', 'Proyecto del navegador')
+  await type('#lab-form [name=cycle]', 'Laboratorio del navegador')
+  await type('#lab-form [name=jiraProjectUrl]', 'https://jira.example.test/projects/QA')
+  await click('#use-example-allure')
+  await click('#lab-form button[type=submit]')
+  await heading('Laboratorio del navegador')
+  await shown('a[href="https://jira.example.test/projects/QA"]')
+  assert.equal(await evaluate('return document.querySelector("main").textContent.includes("Los resultados de Allure quedan fuera del conteo.")'), true)
+  await click('#new-case')
+  await type('#case-form [name=caseId]', 'TC-009')
+  await type('#case-form [name=name]', 'Compra funcional')
+  await type('#case-form [name=jiraTicketUrl]', 'https://jira.example.test/browse/QA-9')
+  await click('#case-form button.primary')
+  await shown('[data-case-upload]')
+  await shown('a[href="https://jira.example.test/browse/QA-9"]')
+  await click('[data-case-batch]')
+  const selectedImages = await evaluate(`const input = document.querySelector('#matrix-image-files');
+    const canvas = document.createElement('canvas');
+    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), byte => byte.charCodeAt(0));
+    const transfer = new DataTransfer();
+    for (const name of ['primera.png', 'segunda.png']) transfer.items.add(new File([bytes], name, { type: 'image/png' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+    return [input.multiple, input.files.length];`)
+  assert.deepEqual(selectedImages, [true, 2])
+  await click('#matrix-image-form button[value=Pendiente]')
+  await until(() => evaluate('return document.querySelector("[data-case-evidence]")?.textContent === "Ver 2"'), 'Las dos imágenes no aparecieron en el caso')
+  await click('[data-case-upload]')
+  await shown('#evidence-form')
+  assert.equal(await evaluate('return document.querySelector("#evidence-form [name=caseId]").value'), 'TC-009')
+  assert.equal(await evaluate('return document.querySelector("#evidence-form [name=project]").readOnly'), true)
+  await click('#close-dialog')
+  await click('[data-view=evidences]')
+  await shown('#matrix-evidence')
+  await click('#matrix-evidence')
+  await shown('#matrix-choices')
+  await evaluate(`const select = document.querySelector('[name=lab]');
+    select.value = Array.from(select.options).find(option => option.textContent.includes('Laboratorio del navegador')).value;
+    select.dispatchEvent(new Event('change'));`)
+  await shown('[data-pick-case]')
+  await click('[data-pick-case]')
+  await shown('#evidence-form')
+  assert.equal(await evaluate('return document.querySelector("#evidence-form [name=cycle]").value'), 'Laboratorio del navegador')
+  await click('#close-dialog')
+  await click('[data-view=functional]')
+  await shown('#edit-lab')
+  await click('#edit-lab')
+  await click('#lab-form button[type=submit]')
+  await until(() => evaluate('return !document.querySelector("#modal").open'), 'El laboratorio no se guardó')
+  await shown('[data-case-edit]')
+  await click('[data-case-edit]')
+  assert.equal(await evaluate('return document.querySelector("#case-form [name=caseId]").value'), 'TC-009')
+  await click('#close-dialog')
+  await click('[data-case-delete]')
+  await click('#confirm-delete')
+  await until(() => evaluate('return !document.querySelector("[data-case-delete]")'), 'El caso sigue en la matriz')
+  await shown('#back-labs')
+  await click('#back-labs')
+  await shown('[data-edit-lab]')
+  await click('[data-edit-lab]')
+  await shown('#lab-form')
+  await click('#close-dialog')
+  await click('[data-delete-lab]')
+  await click('#confirm-delete')
+  await until(() => evaluate('return document.querySelector("main .empty")?.textContent === "Todavía no hay laboratorios."'),
+    'El laboratorio sigue en el listado')
+  await click('[data-view=nonFunctional]')
+  await heading('No Funcionales')
+  await click('[data-view=security]')
+  await heading('Seguridad')
+  await click('#new-test-record')
+  await type('#test-record-form [name=project]', 'Proyecto del navegador')
+  await type('#test-record-form [name=name]', 'Análisis del navegador')
+  await evaluate(`const input = document.querySelector('#test-record-file');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['<h1>Contenido del reporte</h1><script>document.body.textContent="Inseguro"</script>'],
+      'reporte.html', { type: 'text/html' }));
+    input.files = transfer.files;`)
+  await click('#test-record-form button[type=submit]')
+  const ownReport = await until(() => evaluate(`return [...document.querySelectorAll('[data-test-report]')].find(button =>
+    button.closest('tr').textContent.includes('Análisis del navegador'))?.getAttribute('data-test-report');`),
+  'La prueba recién guardada no apareció en Seguridad')
+  await click('[data-test-report="' + ownReport + '"]')
+  await shown('.test-report-frame')
+  await webdriver(session + '/frame', 'POST', { id: await element('.test-report-frame') })
+  try {
+    await until(() => evaluate('return document.querySelector("h1")?.textContent === "Contenido del reporte"'),
+      'El HTML adjunto no se mostró en el visor')
+  } finally {
+    await webdriver(session + '/frame/parent', 'POST', {})
+  }
+  await click('#close-dialog')
+  await webdriver(session + '/cookie', 'DELETE')
+})
+
 test('el navegador muestra acciones por rol y permite crear usuarios desde el formulario', async () => {
   const email = role => role + '-' + randomUUID() + '@evitest.test'
   const editor = email('editor')
