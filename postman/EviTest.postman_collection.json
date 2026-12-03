@@ -647,6 +647,57 @@
               }
             }
           ]
+        },
+        {
+          "name": "Registrar captura iOS para revisión",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/mobile/evidences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "mobile",
+                "evidences"
+              ]
+            },
+            "description": "Cualquier cuenta autenticada. Adjunta de 1 a 5 imágenes con la clave images. Para probar reintentos, reemplaza {{$guid}} por un UUID fijo y conserva los mismos datos y archivos. La captura queda pendiente de revisión.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\n  \"captureId\": \"{{$guid}}\",\n  \"name\": \"Captura de iPhone\",\n  \"project\": \"Proyecto QA\",\n  \"cycle\": \"Regresión\",\n  \"caseId\": \"TC-001\",\n  \"variant\": \"\",\n  \"execution\": \"1\",\n  \"type\": \"Otro\"\n}"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201 o 200', () => pm.expect([200, 201]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { createDatabase } from './database.js'
 import * as projectsExecutions from './migrations/001-projects-executions.js'
+import * as mobileCaptures from './migrations/002-mobile-captures.js'
 
-const migrations = [projectsExecutions]
+const migrations = [projectsExecutions, mobileCaptures]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()
@@ -24,7 +25,7 @@ export async function migrate(pool) {
       await migration.prepare(db)
       await db.beginTransaction()
       try {
-        await migration.backfill(db)
+        await migration.backfill?.(db)
         await db.execute('INSERT INTO qa_schema_migrations (version) VALUES (?)', [migration.version])
         await db.commit()
       } catch (error) {

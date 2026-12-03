@@ -280,6 +280,36 @@ test('un caso registra todas las imágenes del lote o ninguna', async () => {
   await editor(path, 204, { method: 'DELETE' })
 })
 
+test('los tres roles pueden crear capturas móviles idempotentes para revisión', async () => {
+  const fields = { project: 'Proyecto móvil', cycle: 'Piloto iPhone', caseId: 'IOS-1', execution: '2',
+    name: 'Compra', type: 'Boleta', result: 'Aprobado', status: 'Confirmada' }
+  function capture(id, name = fields.name) {
+    const body = upload('data', JSON.stringify({ ...fields, name, captureId: id }), 'images')
+    body.append('images', new Blob([image], { type: 'image/png' }), 'segunda.png')
+    return body
+  }
+  const path = '/mobile/evidences'
+  await client()(path, 401, { method: 'POST', data: capture(randomUUID()) })
+  await viewer(path, 400, { method: 'POST', data: capture('inválido') })
+  await viewer('/evidences', 403, { method: 'POST', data: capture(randomUUID()) })
+  const captureId = randomUUID()
+  for (const account of [viewer, editor, admin]) {
+    const { ids } = await (await account(path, 201, { method: 'POST', data: capture(captureId) })).json()
+    assert.equal(ids.length, 2)
+    assert.deepEqual((await (await account(path, 200, { method: 'POST', data: capture(captureId) })).json()).ids, ids)
+    await account(path, 409, { method: 'POST', data: capture(captureId, 'Otro nombre') })
+    for (const id of ids) {
+      const evidence = await (await account('/evidences/' + id)).json()
+      assert.equal(evidence.result, 'Pendiente')
+      assert.equal(evidence.status, 'Pendiente')
+      assert.equal(evidence.execution, '2')
+    }
+  }
+  const all = await (await viewer('/evidences?' + new URLSearchParams({ project: fields.project }))).json()
+  assert.equal(all.total, 6)
+  await viewer('/evidences/' + all.items[0].id, 403, { method: 'DELETE' })
+})
+
 test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada', async () => {
   const security = '/test-records/security'
   const nonFunctional = '/test-records/non-functional'

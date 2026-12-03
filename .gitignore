@@ -15,3 +15,7 @@ seeds/
 *.sql
 *.sql.gz
 !/backend/schema.sql
+
+# Archivos locales de Xcode
+ios/**/xcuserdata/
+ios/**/DerivedData/

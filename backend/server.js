@@ -636,31 +636,74 @@ app.delete('/api/functional-labs/:id/cases/:case', edit, async (req, res) => {
   res.status(204).end()
 })
 
-app.post('/api/functional-labs/:id/cases/:case/evidences', edit, matrixImages, async (req, res) => {
-  const caseKey = req.params.case
-  if (!uuid(caseKey)) fail(404, 'Caso no encontrado.')
-  if (!req.files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
-  const body = readEvidenceData(req)
+async function prepareBatch(files) {
+  if (!files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
   const images = []
-  for (const { buffer } of req.files) {
+  for (const { buffer } of files) {
     const image = await prepare(buffer)
     images.push({ id: randomUUID(), buffer, ...image })
   }
+  return images
+}
+
+async function insertBatch(db, userId, item, images) {
+  for (const [index, image] of images.entries()) {
+    const suffix = images.length > 1 ? ' (' + (index + 1) + '/' + images.length + ')' : ''
+    const name = item.name.slice(0, 120 - suffix.length) + suffix
+    await insertEvidence(db, image.id, userId, { ...item, name }, image.buffer, image.jpeg, image.mime)
+    await audit(db, userId, 'evidence.create', image.id)
+  }
+  await notify(db, userId, 'Imágenes guardadas: ' + images.length + ' · ' + item.status)
+  return images.map(image => image.id)
+}
+
+app.post('/api/functional-labs/:id/cases/:case/evidences', edit, matrixImages, async (req, res) => {
+  const caseKey = req.params.case
+  if (!uuid(caseKey)) fail(404, 'Caso no encontrado.')
+  const body = readEvidenceData(req)
+  const images = await prepareBatch(req.files)
   await transaction(async db => {
     const lab = await functionalLab(req.params.id, db)
     const [[candidate]] = await db.execute('SELECT case_id AS caseId,variant FROM qa_functional_cases WHERE id=? AND lab_id=?',
       [caseKey, lab.id])
     if (!candidate) fail(404, 'Caso no encontrado.')
     const item = normalize({ ...body, ...candidate, project: lab.project, cycle: lab.cycle, masks: [] })
-    for (const [index, image] of images.entries()) {
-      const suffix = images.length > 1 ? ' (' + (index + 1) + '/' + images.length + ')' : ''
-      const name = item.name.slice(0, 120 - suffix.length) + suffix
-      await insertEvidence(db, image.id, req.user.id, { ...item, name }, image.buffer, image.jpeg, image.mime)
-      await audit(db, req.user.id, 'evidence.create', image.id)
-    }
-    await notify(db, req.user.id, 'Imágenes guardadas: ' + images.length + ' · ' + item.status)
+    await insertBatch(db, req.user.id, item, images)
   })
   res.status(201).json({ ids: images.map(image => image.id) })
+})
+
+app.post('/api/mobile/evidences', matrixImages, async (req, res) => {
+  const body = readEvidenceData(req)
+  const captureId = body?.captureId
+  if (typeof captureId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(captureId)) {
+    fail(400, 'Identificador de captura inválido.')
+  }
+  const item = normalize({ ...body, result: 'Pendiente', status: 'Pendiente', masks: [] })
+  if (!req.files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
+  const fingerprint = hash(JSON.stringify([item, req.files.map(file => hash(file.buffer))]))
+  const userId = req.user.id
+  const [[existing]] = await pool.execute('SELECT fingerprint,evidence_ids FROM qa_mobile_captures WHERE user_id=? AND capture_id=?',
+    [userId, captureId])
+  if (existing) {
+    if (existing.fingerprint !== fingerprint) fail(409, 'La captura ya se registró con datos distintos.')
+    res.json({ ids: readDatabaseJson(existing.evidence_ids) })
+    return
+  }
+  const images = await prepareBatch(req.files)
+  const saved = await transaction(async db => {
+    await db.execute(`INSERT INTO qa_mobile_captures (user_id,capture_id,fingerprint) VALUES (?,?,?)
+      ON DUPLICATE KEY UPDATE fingerprint=fingerprint`, [userId, captureId, fingerprint])
+    const [[receipt]] = await db.execute(`SELECT fingerprint,evidence_ids FROM qa_mobile_captures
+      WHERE user_id=? AND capture_id=? FOR UPDATE`, [userId, captureId])
+    if (receipt.fingerprint !== fingerprint) fail(409, 'La captura ya se registró con datos distintos.')
+    if (receipt.evidence_ids) return { ids: readDatabaseJson(receipt.evidence_ids), created: false }
+    const ids = await insertBatch(db, userId, item, images)
+    await db.execute('UPDATE qa_mobile_captures SET evidence_ids=? WHERE user_id=? AND capture_id=?',
+      [JSON.stringify(ids), userId, captureId])
+    return { ids, created: true }
+  })
+  res.status(saved.created ? 201 : 200).json({ ids: saved.ids })
 })
 
 const testSections = {
@@ -993,7 +1036,7 @@ app.use((error, req, res, _next) => {
   if (error instanceof multer.MulterError && req.route?.path === '/api/test-records/:section') {
     return res.status(400).json({ error: 'Adjunta un archivo HTML de hasta 2 MB.' })
   }
-  if (error instanceof multer.MulterError && req.route?.path === '/api/functional-labs/:id/cases/:case/evidences') {
+  if (error instanceof multer.MulterError && ['/api/mobile/evidences', '/api/functional-labs/:id/cases/:case/evidences'].includes(req.route?.path)) {
     return res.status(400).json({ error: 'Selecciona hasta ' + maxMatrixImages + ' imágenes de 8 MB cada una.' })
   }
   if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Revisa el tamaño y número de imágenes (14 MB por archivo).' })
