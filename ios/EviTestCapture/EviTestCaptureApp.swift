@@ -537,6 +537,13 @@ private struct AccountProfileView: View {
                     LabeledContent("Compilación", value: build)
                 }
             }
+            Section("Novedades") {
+                NavigationLink {
+                    ReleaseHistoryView()
+                } label: {
+                    Label("Historial de cambios", systemImage: "clock.arrow.circlepath")
+                }
+            }
             Section {
                 Button("Cerrar sesión", role: .destructive) {
                     Task { await logout() }
@@ -545,6 +552,55 @@ private struct AccountProfileView: View {
             }
         }
         .navigationTitle("Perfil")
+        .scrollContentBackground(.hidden)
+        .background(EviTheme.background)
+    }
+}
+
+private struct ReleaseHistoryView: View {
+    private struct Release: Identifiable {
+        let version: String
+        let changes: [String]
+        var commit: String?
+
+        var id: String { version }
+    }
+
+    private let releases = [
+        Release(version: "0.4.1", changes: [
+            "Perfil incorpora un historial de funcionalidades por versión."
+        ]),
+        Release(version: "0.4.0", changes: [
+            "La pestaña Evidencias muestra los datos del documento, la ejecución y la revisión.",
+            "El detalle permite alternar entre la imagen ajustada y la original.",
+            "Proto agrega un nivel de burbuja con inclinación en grados."
+        ], commit: "062e7821ef05e07193ed9c066d7861568c1deff7"),
+        Release(version: "0.3.0", changes: [
+            "La bandeja de evidencias agrega búsqueda, filtro de revisión y acceso al borrador.",
+            "Proto permite a los administradores consultar sensores y el estado de seguridad de la app."
+        ]),
+        Release(version: "0.2.0", changes: [
+            "Funcionales permite consultar laboratorios, casos y evidencias, y abrir una captura asociada al caso.",
+            "Perfil muestra la cuenta, el servidor y la versión instalada.",
+            "El inicio de sesión ofrece la opción de mantener la sesión abierta."
+        ])
+    ]
+
+    var body: some View {
+        List(releases) { release in
+            Section("Versión \(release.version)") {
+                ForEach(release.changes, id: \.self) { change in
+                    Text(change)
+                }
+                if let commit = release.commit,
+                   let url = URL(string: "https://github.com/franciscomoli/evitest/commit/" + commit) {
+                    Link(destination: url) {
+                        Label("Commit \(commit.prefix(7)) en GitHub", systemImage: "arrow.up.right.square")
+                    }
+                }
+            }
+        }
+        .navigationTitle("Historial de cambios")
         .scrollContentBackground(.hidden)
         .background(EviTheme.background)
     }

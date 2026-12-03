@@ -431,7 +431,7 @@ function renderLab(lab) {
       + '<button data-case-edit="' + index + '">Editar</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
   main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
     '<button id="back-labs">Volver a laboratorios</button>')
-    + '<section class="panel"><div class="heading"><h2>Matriz de prueba</h2><div class="actions">'
+    + '<section class="panel functional-matrix"><div class="heading"><h2>Matriz de prueba</h2><div class="actions">'
     + jiraProjectAnchor(lab.jiraProjectUrl) + allureAnchor(lab.allureUrl)
     + (canEdit() ? '<button id="edit-lab">Editar laboratorio</button><button id="delete-lab" class="danger">Eliminar laboratorio</button>'
       + '<button class="primary" id="new-case">Agregar caso</button>' : '')
