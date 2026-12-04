@@ -354,7 +354,7 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evide
   const updateLabs = selected => {
     const projectId = form.elements.projectId.value
     const matches = projectId ? labs.filter(lab => lab.projectId === projectId) : labs
-    form.elements.labId.replaceChildren(new Option('Todos los laboratorios', ''),
+    form.elements.labId.replaceChildren(new Option(projectId ? 'Todo el proyecto' : 'Todos los laboratorios', ''),
       ...matches.map(lab => new Option(projectId ? lab.cycle
         : projectOptions.find(item => item.id === lab.projectId)?.name + ' / ' + lab.cycle, lab.id)))
     form.elements.labId.value = matches.some(lab => lab.id === selected) ? selected : ''

@@ -1,0 +1,4 @@
+Copyright (c) 2026 Evitest. Todos los derechos reservados.
+
+Este código es confidencial y propietario. Queda prohibida su copia,
+modificación, distribución o uso comercial sin autorización expresa por escrito del autor.

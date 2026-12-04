@@ -42,7 +42,7 @@ export function extract(text) {
   }
 }
 
-export async function recognizableImage(buffer) {
+export async function recognizableImage(buffer, quality = 78) {
   const jpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
   const png = buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
   const webp = buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP'
@@ -55,7 +55,7 @@ export async function recognizableImage(buffer) {
   return {
     mime: 'image/' + metadata.format,
     jpeg: await pipeline.rotate().resize({ width: 2200, height: 2800, fit: 'inside', withoutEnlargement: true })
-      .flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer()
+      .flatten({ background: '#ffffff' }).jpeg({ quality }).toBuffer()
   }
 }
 

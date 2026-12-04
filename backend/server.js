@@ -154,9 +154,9 @@ const unpack = row => ({
   project: row.project, cycle: row.cycle, executionId: row.execution_id, matrixCaseId: row.matrixCaseId
 })
 
-async function prepare(buffer) {
+async function prepare(buffer, quality) {
   try {
-    return await recognizableImage(buffer)
+    return await recognizableImage(buffer, quality)
   } catch {
     fail(400, 'La imagen debe ser un JPG, PNG o WebP válido de hasta 36 megapíxeles.')
   }
@@ -462,7 +462,7 @@ app.post('/api/ocr', edit, throttle(25, 5), upload.single('adjusted'), async (re
     if (!row) fail(404, 'Esta plantilla ya no está activa. Puedes usar la lectura general.')
     template = { ...row, regions: readDatabaseJson(row.regions) }
   }
-  const image = await prepare(req.file.buffer)
+  const image = await prepare(req.file.buffer, 88)
   try {
     const result = await recognize(image.jpeg, template)
     await audit(pool, req.user.id, 'ocr.completed')
