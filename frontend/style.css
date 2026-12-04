@@ -48,6 +48,7 @@ nav button[aria-current="page"] { background: var(--soft); color: var(--green); 
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 0 33px; background: #fff; height: 68px; border-bottom: 1px solid var(--line); }
 .breadcrumb { display: flex; align-items: center; gap: 11px; font-size: .88rem; color: var(--muted); }
 .breadcrumb strong { color: var(--ink); }
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
 #notify-count { position: absolute; right: 0; top: 0; min-width: 19px; min-height: 19px; background: var(--green); color: white; border-radius: 12px; padding: 1px 4px; font-size: .68rem; }
 main { max-width: 1420px; margin: auto; padding: 35px 34px; }
 h1, h2, h3, p { margin: 0; }

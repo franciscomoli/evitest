@@ -27,6 +27,27 @@ if (localOrigin && (localOrigin.protocol !== 'http:' || !['localhost', '127.0.0.
 const secureCookie = origin.protocol === 'https:'
 const cookie = { httpOnly: true, sameSite: 'strict', path: '/' }
 const pool = await createDatabase(env)
+const activeSessions = new Map()
+const presenceWindowMs = 90_000
+
+function prunePresence(now) {
+  for (const [token, session] of activeSessions) {
+    if (session.seenAt > now - presenceWindowMs) break
+    activeSessions.delete(token)
+  }
+}
+
+function recordPresence(token, userId) {
+  const now = Date.now()
+  prunePresence(now)
+  activeSessions.delete(token)
+  activeSessions.set(token, { userId, seenAt: now })
+}
+
+function onlineUserCount() {
+  prunePresence(Date.now())
+  return new Set(Array.from(activeSessions.values(), session => session.userId)).size
+}
 
 function requestOrigin(req) {
   return localOrigin && req.get('host') === localOrigin.host ? localOrigin : origin
@@ -254,13 +275,17 @@ app.post('/api/login', throttle(12, 15), async (req, res) => {
     fail(401, 'Correo o contraseña incorrectos.')
   }
   const token = randomBytes(32).toString('hex')
+  const tokenHash = hash(token)
+  const previous = sessionToken(req)
+  const previousHash = previous && hash(previous)
   await transaction(async db => {
     await db.execute('DELETE FROM qa_sessions WHERE expires<=UTC_TIMESTAMP()')
-    const previous = sessionToken(req)
-    if (previous) await db.execute('DELETE FROM qa_sessions WHERE token=?', [hash(previous)])
-    await db.execute('INSERT INTO qa_sessions VALUES (?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 12 HOUR))', [hash(token), user.id])
+    if (previousHash) await db.execute('DELETE FROM qa_sessions WHERE token=?', [previousHash])
+    await db.execute('INSERT INTO qa_sessions VALUES (?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 12 HOUR))', [tokenHash, user.id])
     await audit(db, user.id, 'login')
   })
+  if (previousHash) activeSessions.delete(previousHash)
+  recordPresence(tokenHash, user.id)
   const { name, options } = sessionCookie(req)
   res.cookie(name, token, { ...options, maxAge: 43_200_000 })
     .json({ id: user.id, email: user.email, role: user.role })
@@ -275,12 +300,17 @@ function sessionToken(req) {
 app.use('/api', async (req, _res, next) => {
   const token = sessionToken(req)
   if (!token) fail(401, 'Inicia sesión.')
+  const tokenHash = hash(token)
   const [[user]] = await pool.execute(
     'SELECT u.id,u.email,u.role FROM qa_sessions s JOIN qa_users u ON u.id=s.user_id WHERE s.token=? AND s.expires>UTC_TIMESTAMP() AND u.enabled=TRUE',
-    [hash(token)])
-  if (!user) fail(401, 'La sesión expiró. Inicia sesión.')
+    [tokenHash])
+  if (!user) {
+    activeSessions.delete(tokenHash)
+    fail(401, 'La sesión expiró. Inicia sesión.')
+  }
+  recordPresence(tokenHash, user.id)
   req.user = user
-  req.token = token
+  req.tokenHash = tokenHash
   next()
 })
 
@@ -294,9 +324,10 @@ const admin = allow('admin')
 app.get('/api/me', (req, res) => res.json(req.user))
 app.post('/api/logout', async (req, res) => {
   await transaction(async db => {
-    await db.execute('DELETE FROM qa_sessions WHERE token=?', [hash(req.token)])
+    await db.execute('DELETE FROM qa_sessions WHERE token=?', [req.tokenHash])
     await audit(db, req.user.id, 'logout')
   })
+  activeSessions.delete(req.tokenHash)
   const { name, options } = sessionCookie(req)
   res.clearCookie(name, options).sendStatus(204)
 })
@@ -1076,7 +1107,8 @@ app.get('/api/notifications', async (req, res) => {
     'SELECT id,message,seen,created FROM qa_notifications WHERE user_id=? ORDER BY id DESC LIMIT 30', [req.user.id])
   const [[{ unread }]] = await pool.execute(
     'SELECT COUNT(*) AS unread FROM qa_notifications WHERE user_id=? AND seen=FALSE', [req.user.id])
-  res.json({ items, unread })
+  const onlineCount = req.user.role === 'admin' ? onlineUserCount() : undefined
+  res.json({ items, unread, onlineCount })
 })
 
 app.post('/api/notifications/read', async (req, res) => {
@@ -1136,6 +1168,9 @@ app.patch('/api/users/:id', admin, async (req, res) => {
     await db.execute('DELETE FROM qa_sessions WHERE user_id=?', [id])
     await audit(db, req.user.id, 'user.edit', id)
   })
+  for (const [token, session] of activeSessions) {
+    if (session.userId === id) activeSessions.delete(token)
+  }
   res.sendStatus(204)
 })
 

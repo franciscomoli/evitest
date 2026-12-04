@@ -170,6 +170,7 @@ Para desarrollo sin Caddy, instala Node.js 24, ejecuta `npm ci`, conecta el MySQ
 
 ## Autenticación, permisos y datos sensibles
 
+- Los administradores ven **Online** en la barra superior. Cuenta una vez a cada usuario con actividad autenticada en los últimos 90 segundos y se actualiza con la consulta de notificaciones que la web ya realiza cada 30 segundos. La presencia se mantiene temporalmente en memoria, por instancia.
 - Las contraseñas usan scrypt con sal. Las sesiones duran 12 horas. MySQL guarda el hash del token y el navegador recibe una cookie HttpOnly, SameSite Strict y Secure en HTTPS. Las rutas de escritura comprueban el origen y el login está limitado por IP.
 - El ámbito inicial es **un equipo QA**. Todas las cuentas activas con acceso de lectura pueden consultar las evidencias y descargar reportes del equipo. Administrador: gestiona usuarios, elimina registros y consulta auditoría. Editor: captura, edita, confirma y genera o renombra reportes. Lector: consulta y descarga. Deshabilitar una cuenta o modificar su contraseña o rol revoca sus sesiones.
 - Los datos del documento, las observaciones, las imágenes y los archivos exportados se cifran con AES-256-GCM antes de persistir. Proyecto, ciclo, caso, variante, tipo, fecha, estado, resultado y nombres de reportes se usan como metadatos de búsqueda. Usa identificadores QA sin datos personales en esos campos. Conserva `DATA_KEY` fuera de la base y del repositorio. Perderla hace irrecuperables los archivos cifrados.

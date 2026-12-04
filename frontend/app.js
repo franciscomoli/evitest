@@ -115,6 +115,7 @@ function act(handler) {
 
 function showLogin() {
   user = undefined
+  $('#online-count').hidden = true
   loadRevision++
   closeDialog()
   if (pendingEditor) {
@@ -819,11 +820,16 @@ function accountDialog(item) {
 
 async function refreshNotifications() {
   if (!user) return
+  const account = user
   try {
-    const { unread } = await api('/notifications')
+    const { unread, onlineCount } = await api('/notifications')
+    if (user !== account) return
     const badge = $('#notify-count')
     badge.hidden = !unread
     badge.textContent = unread > 99 ? '99+' : unread
+    const presence = $('#online-count')
+    presence.hidden = !admin() || onlineCount === undefined
+    if (!presence.hidden) presence.textContent = 'Online: ' + onlineCount
   } catch { /* La bandeja muestra errores al abrirse. */ }
 }
 
