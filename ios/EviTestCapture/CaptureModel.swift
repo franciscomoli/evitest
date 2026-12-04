@@ -131,6 +131,7 @@ final class CaptureModel: ObservableObject {
 
     func choose(_ item: CaptureCase, in lab: CaptureLab) {
         guard !draft.submitted else { return }
+        draft.metadata.matrixCaseId = item.id
         draft.metadata.project = lab.project
         draft.metadata.cycle = lab.cycle
         draft.metadata.caseId = item.caseId

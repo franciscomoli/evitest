@@ -7,14 +7,14 @@ import { Document, HeadingLevel, ImageRun, Packer, Paragraph } from 'docx'
 import ExcelJS from 'exceljs'
 import sharp from 'sharp'
 
-export const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro']
+export const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro', 'Loyalty members view', 'transaction amount view']
 export const results = ['Pendiente', 'Aprobado', 'Fallido', 'Bloqueado']
 export const labels = {
   name: 'Nombre de la evidencia', type: 'Tipo de documento', folio: 'Folio', date: 'Fecha del documento',
   time: 'Hora', total: 'Total', store: 'Tienda', terminal: 'Caja o terminal', payment: 'Medio de pago',
   originalFolio: 'Folio de venta original', project: 'Proyecto', cycle: 'Ciclo', caseId: 'ID de caso',
   variant: 'Variante', execution: 'Ejecución', result: 'Resultado', environment: 'Ambiente',
-  testUser: 'Usuario de prueba', observations: 'Observaciones', status: 'Revisión'
+  testUser: 'Usuario de prueba', observations: 'Observaciones', status: 'Revisión', memberid: 'Member ID'
 }
 
 export function scrub(text) {

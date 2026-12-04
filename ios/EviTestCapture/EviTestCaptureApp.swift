@@ -201,11 +201,17 @@ private struct CaptureView: View {
                     actionLabel("Elegir caso de la matriz", icon: "list.bullet.rectangle")
                 }
                 .listRowBackground(EviTheme.soft)
-                TextField("Proyecto", text: $model.draft.metadata.project)
-                TextField("Ciclo o laboratorio", text: $model.draft.metadata.cycle)
-                TextField("ID del caso", text: $model.draft.metadata.caseId)
-                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                TextField("Variante (opcional)", text: $model.draft.metadata.variant)
+                Group {
+                    TextField("Proyecto", text: $model.draft.metadata.project)
+                    TextField("Ciclo o laboratorio", text: $model.draft.metadata.cycle)
+                    TextField("ID del caso", text: $model.draft.metadata.caseId)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    TextField("Variante (opcional)", text: $model.draft.metadata.variant)
+                }
+                .disabled(model.draft.metadata.matrixCaseId != nil)
+                if model.draft.metadata.matrixCaseId != nil {
+                    Button("Editar campos manualmente") { model.draft.metadata.matrixCaseId = nil }
+                }
                 TextField("Número de ejecución", text: $model.draft.metadata.execution)
             } header: {
                 sectionHeading("Caso y ejecución", icon: "checklist")

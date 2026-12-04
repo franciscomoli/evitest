@@ -8,7 +8,7 @@
   "scripts": {
     "check": "node --check backend/server.js && node --check backend/documents.js && node --check frontend/app.js",
     "dev": "node --env-file-if-exists=.env backend/server.js",
-    "test": "node --test tests/documents.test.mjs",
+    "test": "node --test tests/documents.test.mjs tests/execution-model.test.mjs",
     "test:functional": "sh tests/run-functional.sh",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=backend/documents.js tests/documents.test.mjs",
     "security:deps": "npm audit --audit-level=moderate",

@@ -167,11 +167,18 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const path = '/functional-labs/' + id
   const projectQuery = '/dashboard?' + new URLSearchParams({ project: lab.project })
   assert.equal((await (await viewer(projectQuery)).json()).totalCases, 0)
+  const progress = async () => {
+    const labs = await (await viewer('/functional-labs')).json()
+    const row = labs.find(lab => lab.id === id)
+    return [row.caseCount, row.approvedCount, row.failedCount, row.pendingCount].map(Number)
+  }
+  assert.deepEqual(await progress(), [0, 0, 0, 0])
   await editor('/functional-labs', 409, { method: 'POST', data: lab })
   await editor(path, 200, { method: 'PUT', data: { ...lab, cycle: 'Laboratorio renombrado' } })
   await editor(path, 200, { method: 'PUT', data: lab })
   await editor(path + '/cases', 400, { method: 'POST', data: { ...matrixCase, jiraTicketUrl: 'javascript:alert(1)' } })
   const { id: caseId } = await (await editor(path + '/cases', 201, { method: 'POST', data: matrixCase })).json()
+  assert.deepEqual(await progress(), [1, 0, 0, 1])
   await editor(path + '/cases', 409, { method: 'POST', data: matrixCase })
   const updatedTicket = 'https://jira.example.test/browse/POS-2'
   await editor(path + '/cases/' + caseId, 200, {
@@ -180,9 +187,11 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   for (const [variant, result, status] of [
     ['', 'Aprobado', 'Confirmada'], ['', 'Fallido', 'Pendiente'], ['Otra', 'Aprobado', 'Confirmada']
   ]) {
-    const document = { ...lab, caseId: matrixCase.caseId, name: 'Evidencia de matriz', type: 'Boleta', variant,
-      date: '2026-05-03', result, status }
+    const document = { ...lab, caseId: matrixCase.caseId, name: 'Evidencia de matriz',
+      type: result === 'Fallido' ? 'transaction amount view' : 'Loyalty members view',
+      memberid: 'FIDO434234234334', variant, date: '2026-05-03', result, status }
     await editor('/evidences', 201, { method: 'POST', data: upload('data', JSON.stringify(document), 'original') })
+    assert.deepEqual(await progress(), result === 'Aprobado' && !variant ? [1, 1, 0, 0] : [1, 0, 1, 0])
   }
   const detail = await (await viewer(path)).json()
   assert.equal(detail.allureUrl, lab.allureUrl)
@@ -190,6 +199,7 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   assert.equal(detail.cases[0].jiraTicketUrl, updatedTicket)
   assert.equal(detail.cases[0].name, 'Venta aprobada')
   assert.equal(Number(detail.cases[0].evidenceCount), 2)
+  assert.equal(detail.cases[0].outcome, 'Fallido')
   const filter = new URLSearchParams({ project: lab.project, from: '2026-05-03', to: '2026-05-03' })
   const dashboard = await (await viewer('/dashboard?' + filter)).json()
   assert.equal(dashboard.totalCases, 4)
@@ -204,14 +214,24 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   assert.equal(linked.matrixCaseId, caseId)
   assert.equal(linked.executionResult, 'Mixto')
   const evidenceList = await (await viewer('/evidences?' + new URLSearchParams({
-    project: lab.project, cycle: lab.cycle, caseId: matrixCase.caseId, noVariant: '1'
+    project: lab.project, cycle: lab.cycle, caseId: matrixCase.caseId, noVariant: '1', q: 'fido434234234334'
   }))).json()
   assert.equal(evidenceList.total, 2)
   assert.ok(evidenceList.items.every(item => item.executionId === linked.executionId))
   const changed = evidenceList.items.find(item => item.result === 'Fallido')
+  assert.equal(changed.type, 'transaction amount view')
+  assert.equal(changed.memberid, 'FIDO434234234334')
   const revision = new FormData()
   revision.append('data', JSON.stringify({ ...changed, result: 'Aprobado' }))
   await editor('/evidences/' + changed.id, 200, { method: 'PUT', data: revision })
+  assert.deepEqual(await progress(), [1, 0, 0, 1])
+  assert.equal((await (await viewer(path)).json()).cases[0].outcome, 'Pendiente')
+  const updated = await (await viewer('/evidences/' + changed.id)).json()
+  const confirmation = new FormData()
+  confirmation.append('data', JSON.stringify({ ...updated, status: 'Confirmada' }))
+  await editor('/evidences/' + changed.id, 200, { method: 'PUT', data: confirmation })
+  assert.deepEqual(await progress(), [1, 1, 0, 0])
+  assert.equal((await (await viewer(path)).json()).cases[0].outcome, 'Aprobado')
   const refreshed = await (await viewer('/dashboard?' + filter)).json()
   assert.equal(refreshed.items.find(item => item.executionId === linked.executionId).executionResult, 'Aprobado')
   const emptyPeriod = await (await viewer('/dashboard?' + new URLSearchParams({
@@ -223,9 +243,10 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const combined = await (await viewer('/dashboard?' + filter)).json()
   assert.equal(combined.totalCases, 5)
   assert.equal(combined.cases, 1)
-  await editor(path, 409, { method: 'PUT', data: { ...lab, cycle: 'Ciclo con evidencias' } })
+  await editor(path, 200, { method: 'PUT', data: { ...lab, cycle: 'Ciclo con evidencias' } })
+  assert.equal(Number((await (await viewer(path)).json()).cases[0].evidenceCount), 2)
   await editor(path + '/cases/' + caseId, 409, { method: 'PUT', data: { ...matrixCase, caseId: 'TC-002' } })
-  await editor(path, 200, { method: 'PUT', data: { ...lab, jiraProjectUrl: '' } })
+  await editor(path, 200, { method: 'PUT', data: { ...lab, cycle: 'Ciclo con evidencias', jiraProjectUrl: '' } })
   await editor(path + '/cases/' + caseId, 200, { method: 'PUT', data: { ...matrixCase, jiraTicketUrl: '' } })
   const cleared = await (await viewer(path)).json()
   assert.equal(cleared.jiraProjectUrl, null)
@@ -240,6 +261,80 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const preserved = await (await viewer('/dashboard?' + filter)).json()
   assert.equal(preserved.totalCases, 3)
   assert.equal(preserved.items.find(item => item.executionId === linked.executionId).matrixCaseId, null)
+})
+
+test('renombrar proyecto y laboratorio conserva sus IDs, evidencias y métricas filtradas', async () => {
+  const project = 'QA nombres estables'
+  const name = 'QA nombres actualizados'
+  const lab = { project, cycle: 'Caja 1' }
+  const { id: labId } = await (await editor('/functional-labs', 201, { method: 'POST', data: lab })).json()
+  const { id: otherLab } = await (await editor('/functional-labs', 201, {
+    method: 'POST', data: { project, cycle: 'Caja 2' }
+  })).json()
+  const { id: foreignLab } = await (await editor('/functional-labs', 201, {
+    method: 'POST', data: { project: 'QA proyecto distinto', cycle: lab.cycle }
+  })).json()
+  const casePath = '/functional-labs/' + labId
+  const { projectId } = await (await viewer(casePath)).json()
+  const { id: matrixCaseId } = await (await editor(casePath + '/cases', 201, {
+    method: 'POST', data: { caseId: 'TC-REN', name: 'Caso estable' }
+  })).json()
+  const capture = { ...lab, caseId: 'TC-REN', name: 'Evidencia estable', type: 'Boleta', result: 'Aprobado', status: 'Confirmada' }
+  const save = async fields => (await editor('/evidences', 201, {
+    method: 'POST', data: upload('data', JSON.stringify({ ...capture, ...fields }), 'original')
+  })).json()
+  const { id } = await save({})
+  await save({ cycle: 'Caja 2' })
+  await save({ cycle: 'Fuera de matriz' })
+  const before = await (await viewer('/evidences/' + id)).json()
+  const readDashboard = async filters => (await viewer('/dashboard?' + new URLSearchParams(filters))).json()
+  const scope = { projectId, labId }
+  const originalImage = Buffer.from(await (await viewer('/evidences/' + id + '/image/original')).arrayBuffer())
+  await editor(casePath, 409, { method: 'PUT', data: { cycle: 'Caja 2' } })
+  assert.equal((await (await viewer(casePath)).json()).cycle, lab.cycle)
+  await viewer('/projects/' + projectId, 403, { method: 'PUT', data: { name } })
+  await editor('/projects/' + projectId, 409, { method: 'PUT', data: { name: 'QA proyecto distinto' } })
+  assert.equal((await (await viewer(casePath)).json()).project, project)
+  await editor(casePath, 200, { method: 'PUT', data: { cycle: 'Caja renombrada' } })
+  await editor('/projects/' + projectId, 200, { method: 'PUT', data: { name } })
+  const after = await (await viewer('/evidences/' + id)).json()
+  assert.equal(after.executionId, before.executionId)
+  assert.equal(after.matrixCaseId, matrixCaseId)
+  assert.equal(after.project, name)
+  assert.equal(after.cycle, 'Caja renombrada')
+  assert.equal(after.revision, before.revision + 2)
+  assert.deepEqual(Buffer.from(await (await viewer('/evidences/' + id + '/image/original')).arrayBuffer()), originalImage)
+  const stale = new FormData()
+  stale.append('data', JSON.stringify(before))
+  await editor('/evidences/' + id, 409, { method: 'PUT', data: stale })
+  const { id: afterRenameId } = await save({ matrixCaseId })
+  assert.equal((await (await viewer('/evidences/' + afterRenameId)).json()).executionId, before.executionId)
+  const filtered = await readDashboard(scope)
+  assert.deepEqual([filtered.plannedCases, filtered.evidenceCount, filtered.total, filtered.resultCounts.Aprobado], [1, 2, 1, 1])
+  assert.equal((await readDashboard({ projectId, labId: otherLab })).evidenceCount, 1)
+  assert.equal((await readDashboard({ projectId, labId: foreignLab })).totalCases, 0)
+  assert.equal((await readDashboard({ projectId })).evidenceCount, 4)
+  assert.equal((await readDashboard({ project: name })).evidenceCount, 4)
+  assert.equal((await readDashboard({ project })).evidenceCount, 0)
+  const detail = await (await viewer(casePath)).json()
+  assert.deepEqual([detail.id, detail.projectId, detail.cases[0].id, Number(detail.cases[0].evidenceCount), detail.cases[0].outcome],
+    [labId, projectId, matrixCaseId, 2, 'Aprobado'])
+  const byId = await (await viewer('/evidences?' + new URLSearchParams({ labId, matrixCaseId }))).json()
+  assert.deepEqual(new Set(byId.items.map(item => item.id)), new Set([id, afterRenameId]))
+  await editor(casePath, 409, { method: 'PUT', data: { cycle: 'Fuera de matriz' } })
+  assert.equal((await (await viewer(casePath)).json()).cycle, 'Caja renombrada')
+  assert.equal((await (await viewer('/evidences/' + id)).json()).executionId, before.executionId)
+  const mobilePayload = { ...capture, matrixCaseId, captureId: randomUUID() }
+  const mobile = status => viewer('/mobile/evidences', status, {
+    method: 'POST', data: upload('data', JSON.stringify(mobilePayload), 'images')
+  }).then(response => response.json())
+  const { ids } = await mobile(201)
+  assert.deepEqual((await mobile(200)).ids, ids)
+  const mobileEvidence = await (await viewer('/evidences/' + ids[0])).json()
+  assert.deepEqual([mobileEvidence.project, mobileEvidence.cycle, mobileEvidence.matrixCaseId],
+    [name, 'Caja renombrada', matrixCaseId])
+  assert.equal((await (await viewer(casePath)).json()).cases[0].outcome, 'Pendiente')
+  for (const target of [labId, otherLab, foreignLab]) await editor('/functional-labs/' + target, 204, { method: 'DELETE' })
 })
 
 test('un caso registra todas las imágenes del lote o ninguna', async () => {

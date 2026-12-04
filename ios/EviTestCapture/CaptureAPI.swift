@@ -77,6 +77,7 @@ struct FunctionalEvidencePage: Decodable {
 }
 
 struct CaptureMetadata: Codable, Equatable {
+    var matrixCaseId: String?
     var name = ""
     var project = ""
     var cycle = ""
@@ -199,11 +200,8 @@ final class CaptureAPI {
 
     func evidence(in lab: CaptureLab, for item: CaptureCase, page: Int) async throws -> FunctionalEvidencePage {
         let filters = [
-            URLQueryItem(name: "project", value: lab.project),
-            URLQueryItem(name: "cycle", value: lab.cycle),
-            URLQueryItem(name: "caseId", value: item.caseId),
-            item.variant.isEmpty ? URLQueryItem(name: "noVariant", value: "1")
-                : URLQueryItem(name: "variant", value: item.variant),
+            URLQueryItem(name: "labId", value: lab.id),
+            URLQueryItem(name: "matrixCaseId", value: item.id),
         ]
         return try await evidence(page: page, filters: filters)
     }

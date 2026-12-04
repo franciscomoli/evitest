@@ -146,8 +146,31 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('[data-view=functional]')
   await shown('#edit-lab')
   await click('#edit-lab')
+  await interact('#lab-form [name=cycle]', 'clear', {})
+  await type('#lab-form [name=cycle]', 'Laboratorio renombrado')
   await click('#lab-form button[type=submit]')
-  await until(() => evaluate('return !document.querySelector("#modal").open'), 'El laboratorio no se guardó')
+  await heading('Laboratorio renombrado')
+  await click('#rename-project')
+  await interact('#project-form [name=name]', 'clear', {})
+  await type('#project-form [name=name]', 'Proyecto renombrado')
+  await click('#project-form button.primary')
+  await until(() => evaluate('return document.querySelector("main").textContent.includes("Proyecto renombrado")'),
+    'El proyecto no se renombró')
+  assert.equal(await evaluate('return document.querySelector("[data-case-evidence]").textContent'), 'Ver 2')
+  await click('[data-view=dashboard]')
+  await shown('#dashboard-filters')
+  const dashboardLab = await evaluate(`const form = document.querySelector('#dashboard-filters');
+    const project = [...form.elements.projectId.options].find(option => option.textContent === 'Proyecto renombrado');
+    form.elements.projectId.value = project.value;
+    form.elements.projectId.dispatchEvent(new Event('change'));
+    return [...form.elements.labId.options].find(option => option.textContent === 'Laboratorio renombrado')?.value;`)
+  assert.ok(dashboardLab)
+  await click('#dashboard-filters [name=labId] option[value="' + dashboardLab + '"]')
+  await click('#dashboard-filters button.primary')
+  await until(() => evaluate(`const rows = [...document.querySelectorAll('main tbody tr')];
+    return rows.length === 1 && rows[0].textContent.includes('Laboratorio renombrado');`),
+  'El Dashboard no mostró únicamente las ejecuciones del laboratorio filtrado')
+  await click('[data-view=functional]')
   await shown('[data-case-edit]')
   await click('[data-case-edit]')
   assert.equal(await evaluate('return document.querySelector("#case-form [name=caseId]").value'), 'TC-009')

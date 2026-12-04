@@ -100,6 +100,20 @@ HTTPS_PORT=443
 5. En el computador, inicia sesión con el mismo usuario, busca el folio corregido y selecciona la evidencia. Exporta a Excel y luego a Word. En Word selecciona **Incluir imágenes revisadas**, o marca al menos una zona sensible en cada imagen que quieras incluir con la opción predeterminada. Abre el DOCX sin conexión y verifica la imagen. En Excel, **Abrir evidencia** te lleva a una vista que requiere sesión.
 6. Repite con una foto borrosa o cámara bloqueada. Puedes subir un JPG, PNG o WebP y editar los campos manualmente. La bandeja permite reabrir pendientes y el elemento **Editar desde el original** permite volver a ajustar la foto.
 
+## Avance en matrices de prueba
+
+En **Funcionales → Matrices de prueba por proyecto**, cada laboratorio muestra el total de casos y sus contadores de avance. El conteo usa el resultado y el estado de revisión de las evidencias vinculadas al proyecto, ciclo, caso y variante. Una evidencia fallida marca el caso como **Fallido**. Un caso con evidencias queda **Aprobado** cuando todas tienen resultado **Aprobado** y revisión **Confirmada**. Los demás casos quedan **Pendientes**, incluidos los que aún no tienen evidencias.
+
+En la **Matriz de prueba** de cada laboratorio, la columna **Estado** muestra el indicador de cada caso con la misma regla.
+
+Usa **Editar laboratorio** para cambiar su nombre o **Renombrar proyecto** para cambiar el nombre del proyecto en todos sus laboratorios. Cada laboratorio mantiene su ID y su nombre es único dentro del proyecto. Los casos, las ejecuciones, las evidencias y sus imágenes conservan sus vínculos. Los archivos de reporte ya generados conservan los nombres de la fecha de exportación.
+
+En el **Dashboard**, seleccionar **Proyecto** muestra todas sus ejecuciones y casos de matrices. Si eliges también un **Laboratorio**, la lista y los contadores se limitan a ese laboratorio. Las fechas filtran las evidencias.
+
+La migración `003-execution-labs` vincula las ejecuciones existentes con sus laboratorios. Con `DB_INIT=1` se aplica al iniciar la API. En instalaciones con `DB_INIT=0`, ejecuta `node backend/migrate.js` con las variables de conexión del usuario de migraciones antes de actualizar la API.
+
+Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members view** o **transaction amount view** e ingresar un **Member ID** opcional con formato RUT o FIDO seguido de dígitos. El campo se guarda cifrado con los datos del documento.
+
 ## Plantillas OCR
 
 1. Como administrador, abre **Plantillas OCR** y elige **Nueva plantilla** o **Editar**. Selecciona **Boleta** o **Nota de crédito**.

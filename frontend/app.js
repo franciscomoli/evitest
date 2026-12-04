@@ -7,7 +7,7 @@ const roles = { admin: 'Administrador', editor: 'Editor QA', viewer: 'Lector' }
 const views = { dashboard: 'Dashboard', evidences: 'Evidencias', functional: 'Pruebas funcionales',
   nonFunctional: 'No Funcionales', security: 'Seguridad',
   reports: 'Reportes', templates: 'Plantillas OCR', audit: 'Auditoría', users: 'Usuarios' }
-const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro']
+const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro', 'Loyalty members view', 'transaction amount view']
 const results = ['Pendiente', 'Aprobado', 'Fallido', 'Bloqueado']
 const groups = { caseId: 'Caso de prueba', type: 'Tipo de documento', date: 'Fecha del documento' }
 const fields = {
@@ -15,7 +15,7 @@ const fields = {
   time: 'Hora', total: 'Total', store: 'Tienda', terminal: 'Caja o terminal', payment: 'Medio de pago',
   originalFolio: 'Folio de venta original', project: 'Proyecto', cycle: 'Ciclo', caseId: 'ID de caso',
   variant: 'Variante', execution: 'Ejecución', result: 'Resultado', environment: 'Ambiente',
-  testUser: 'Usuario de prueba', observations: 'Observaciones'
+  testUser: 'Usuario de prueba', observations: 'Observaciones', memberid: 'Member ID'
 }
 const paths = {
   brand: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="m8 12 3 3 5-6"/>',
@@ -193,10 +193,10 @@ function control(name, value = '', options, settings = {}) {
 }
 
 const options = (items, text = 'Todos') => ({ '': text, ...Object.fromEntries(items.map(item => [item, item])) })
-function pill(value) {
+function pill(value, count) {
   const style = ['Confirmada', 'Aprobado'].includes(value) ? 'ok'
     : ['Pendiente', 'En revisión', 'Bloqueado'].includes(value) ? 'pending' : value === 'Fallido' ? 'error' : ''
-  return '<span class="pill ' + style + '">' + escape(value) + '</span>'
+  return '<span class="pill ' + style + '">' + escape(count === undefined ? value : value + ': ' + count) + '</span>'
 }
 function table(head, rows, empty) {
   if (!rows.length) return '<p class="empty">' + empty + '</p>'
@@ -309,15 +309,15 @@ function testRecordDialog(section, categories) {
   }, $('#test-record-error'))
 }
 
-function showExecution({ project, cycle, caseId, variant, execution }) {
+function showExecution({ project, cycle, caseId, variant, execution, executionId, matrixCaseId }) {
   filters = { project, cycle, caseId, variant, ...(execution ? { execution } : {}),
-    ...(variant === '' ? { noVariant: '1' } : {}) }
+    ...(variant === '' ? { noVariant: '1' } : {}), ...(executionId ? { executionId } : { matrixCaseId }) }
   selected.clear()
   page = 1
   return load('evidences')
 }
 
-function renderDashboard({ projects, totalCases, plannedCases, evidenceCount, cases, total, inReview, resultCounts, page: shownPage, items }) {
+function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evidenceCount, cases, total, inReview, resultCounts, page: shownPage, items }) {
   dashboardPage = shownPage
   const stats = [['Casos totales', totalCases], ['Casos en matrices', plannedCases], ['Evidencias', evidenceCount],
     ['Casos con evidencia', cases], ['Ejecuciones', total], ['En revisión', inReview],
@@ -327,16 +327,21 @@ function renderDashboard({ projects, totalCases, plannedCases, evidenceCount, ca
     + escape(item.caseId) + '</button>' + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
     + '<td data-label="Proyecto">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
     + '<td data-label="Ejecución">' + escape(item.execution) + '</td><td data-label="Fecha">' + escape(item.lastDate || '—') + '</td>'
-    + '<td data-label="Resultado"><div class="stat-pills">' + item.results.map(pill).join('') + '</div></td>'
+    + '<td data-label="Resultado"><div class="stat-pills">' + item.results.map(result => pill(result)).join('') + '</div></td>'
     + '<td data-label="Revisión">' + pill(item.inReview ? 'En revisión' : 'Confirmada') + '</td>'
     + '<td data-label="Evidencias">' + item.evidenceCount + '</td></tr>')
   const pages = Math.ceil(total / 24)
+  const project = projectOptions.find(item => item.id === dashboardFilters.projectId)
   main.innerHTML = heading('Dashboard', 'Resultados de las ejecuciones registradas en Evidencias.')
     + '<section class="panel"><form id="dashboard-filters" class="filter-bar">'
-    + control('project', dashboardFilters.project || '', options(projects))
+    + control('projectId', dashboardFilters.projectId || '', {
+      '': 'Todos los proyectos', ...Object.fromEntries(projectOptions.map(item => [item.id, item.name]))
+    }, { label: 'Proyecto' })
+    + control('labId', '', { '': 'Todos los laboratorios' }, { label: 'Laboratorio' })
     + control('from', dashboardFilters.from, undefined, { label: 'Desde', type: 'date' })
     + control('to', dashboardFilters.to, undefined, { label: 'Hasta', type: 'date' })
-    + '<div class="actions"><button class="primary">Filtrar</button><button type="button" id="dashboard-reset">Limpiar</button></div></form>'
+    + '<div class="actions"><button class="primary">Filtrar</button><button type="button" id="dashboard-reset">Limpiar</button>'
+    + (project && canEdit() ? '<button type="button" id="dashboard-rename-project">Renombrar proyecto</button>' : '') + '</div></form>'
     + '<p class="helper">Casos totales suma los registros de Evidencias y los casos creados en las matrices. Las fechas filtran las evidencias.</p></section>'
     + '<dl class="dashboard-stats">' + stats.map(([label, value]) => '<div class="panel"><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>'
     + '<section class="panel"><h2>Ejecuciones</h2>'
@@ -345,6 +350,16 @@ function renderDashboard({ projects, totalCases, plannedCases, evidenceCount, ca
       + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + '</span><button id="dashboard-next"'
       + (shownPage >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
   const form = $('#dashboard-filters')
+  const updateLabs = selected => {
+    const projectId = form.elements.projectId.value
+    const matches = projectId ? labs.filter(lab => lab.projectId === projectId) : labs
+    form.elements.labId.replaceChildren(new Option('Todos los laboratorios', ''),
+      ...matches.map(lab => new Option(projectId ? lab.cycle
+        : projectOptions.find(item => item.id === lab.projectId)?.name + ' / ' + lab.cycle, lab.id)))
+    form.elements.labId.value = matches.some(lab => lab.id === selected) ? selected : ''
+  }
+  form.elements.projectId.onchange = () => updateLabs(form.elements.labId.value)
+  updateLabs(dashboardFilters.labId)
   bind(form, () => {
     const values = data(form)
     if (values.from && values.to && values.from > values.to) throw new Error('Revisa el rango de fechas.')
@@ -353,6 +368,7 @@ function renderDashboard({ projects, totalCases, plannedCases, evidenceCount, ca
     return load()
   })
   $('#dashboard-reset').onclick = () => { dashboardFilters = {}; dashboardPage = 1; load() }
+  if ($('#dashboard-rename-project')) $('#dashboard-rename-project').onclick = () => projectDialog(project)
   if (pages > 1) {
     $('#dashboard-prev').onclick = () => { dashboardPage--; load() }
     $('#dashboard-next').onclick = () => { dashboardPage++; load() }
@@ -378,13 +394,15 @@ function renderLabs(labs) {
   const rows = labs.map((lab, index) => '<tr><td data-label="Laboratorio"><button class="link" data-lab="' + escape(lab.id) + '">'
     + escape(lab.cycle) + '</button></td><td data-label="Proyecto">' + escape(lab.project)
     + (lab.jiraProjectUrl ? '<small>' + jiraProjectAnchor(lab.jiraProjectUrl) + '</small>' : '') + '</td>'
-    + '<td data-label="Casos">' + lab.caseCount + '</td><td data-label="Allure">'
+    + '<td data-label="Casos">' + lab.caseCount + '</td><td data-label="Avance"><div class="stat-pills">'
+    + pill('Aprobado', lab.approvedCount) + pill('Fallido', lab.failedCount) + pill('Pendiente', lab.pendingCount)
+    + '</div></td><td data-label="Allure">'
     + (lab.allureUrl ? allureAnchor(lab.allureUrl) + '<small>' + allureLegend + '</small>' : '—') + '</td>'
     + (editable ? '<td><div class="actions"><button data-edit-lab="' + index + '">Editar</button>'
       + '<button class="danger" data-delete-lab="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
   main.innerHTML = heading('Pruebas funcionales', 'Matrices de prueba por proyecto.',
     editable ? '<button class="primary" id="new-lab">Nuevo laboratorio</button>' : '')
-    + '<section class="panel">' + table(['Laboratorio', 'Proyecto', 'Casos', 'Allure', ...(editable ? ['Acciones'] : [])],
+    + '<section class="panel">' + table(['Laboratorio', 'Proyecto', 'Casos', 'Avance', 'Allure', ...(editable ? ['Acciones'] : [])],
       rows, 'Todavía no hay laboratorios.') + '</section>'
   for (const button of $$('[data-lab]')) button.onclick = () => { activeLab = button.dataset.lab; load() }
   if (!editable) return
@@ -410,21 +428,37 @@ function labDialog(lab) {
     + '<button type="button" id="use-example-allure">Usar URL de Fidelidad Chile</button></div>'
     + '<p class="full error" id="lab-error" role="alert"></p></form>', true)
   const form = $('#lab-form')
+  if (lab) form.elements.project.readOnly = true
   $('#use-example-allure').onclick = () => { form.elements.allureUrl.value = exampleAllure }
   bind(form, async () => {
+    const values = data(form)
+    if (lab) delete values.project
     const response = await api('/functional-labs' + (lab ? '/' + lab.id : ''),
-      { method: lab ? 'PUT' : 'POST', data: data(form) })
+      { method: lab ? 'PUT' : 'POST', data: values })
     activeLab = response.id
     closeDialog()
     await load('functional')
   }, $('#lab-error'))
 }
 
+function projectDialog(project) {
+  openDialog('Renombrar proyecto', '<form class="dialog-body grid" id="project-form">'
+    + control('name', project.name, undefined, { label: 'Nombre del proyecto', required: true, full: true })
+    + '<div class="actions full"><button class="primary">Guardar</button></div>'
+    + '<p class="full error" id="project-error" role="alert"></p></form>', true)
+  const form = $('#project-form')
+  bind(form, async () => {
+    await api('/projects/' + project.id, { method: 'PUT', data: data(form) })
+    closeDialog()
+    await load()
+  }, $('#project-error'))
+}
+
 function renderLab(lab) {
   const rows = lab.cases.map((item, index) => '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
     + escape(item.name) + '</button>' + (item.jiraTicketUrl ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
-    + '</td><td data-label="Evidencias">' + (item.evidenceCount
+    + '</td><td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + (item.evidenceCount
       ? '<button class="link" data-case-evidence="' + index + '">Ver ' + item.evidenceCount + '</button>' : '0')
     + '</td>' + (canEdit() ? '<td><div class="actions"><button data-case-upload="' + index + '">Subir evidencia</button>'
       + '<button data-case-batch="' + index + '">Subir varias imágenes</button>'
@@ -433,16 +467,20 @@ function renderLab(lab) {
     '<button id="back-labs">Volver a laboratorios</button>')
     + '<section class="panel functional-matrix"><div class="heading"><h2>Matriz de prueba</h2><div class="actions">'
     + jiraProjectAnchor(lab.jiraProjectUrl) + allureAnchor(lab.allureUrl)
-    + (canEdit() ? '<button id="edit-lab">Editar laboratorio</button><button id="delete-lab" class="danger">Eliminar laboratorio</button>'
+    + (canEdit() ? '<button id="edit-lab">Editar laboratorio</button><button id="rename-project">Renombrar proyecto</button><button id="delete-lab" class="danger">Eliminar laboratorio</button>'
       + '<button class="primary" id="new-case">Agregar caso</button>' : '')
     + '</div></div>' + (lab.allureUrl ? '<p class="helper">' + allureLegend + '</p>' : '')
-    + table(['Caso', 'Nombre', 'Evidencias', ...(canEdit() ? ['Acciones'] : [])], rows, 'Agrega el primer caso a la matriz.') + '</section>'
+    + table(['Caso', 'Nombre', 'Estado', 'Evidencias', ...(canEdit() ? ['Acciones'] : [])], rows, 'Agrega el primer caso a la matriz.') + '</section>'
   $('#back-labs').onclick = () => { activeLab = ''; load() }
   for (const button of $$('[data-case-view]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseView])
-  for (const button of $$('[data-case-evidence]')) button.onclick = () => showExecution({ ...lab, ...lab.cases[button.dataset.caseEvidence] })
+  for (const button of $$('[data-case-evidence]')) button.onclick = () => {
+    const item = lab.cases[button.dataset.caseEvidence]
+    return showExecution({ ...lab, ...item, matrixCaseId: item.id })
+  }
   if (!canEdit()) return
   const path = '/functional-labs/' + lab.id
   $('#edit-lab').onclick = () => labDialog(lab)
+  $('#rename-project').onclick = () => projectDialog({ id: lab.projectId, name: lab.project })
   $('#delete-lab').onclick = () => deleteLab(lab)
   $('#new-case').onclick = () => caseDialog(lab)
   for (const button of $$('[data-case-upload]')) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.caseUpload])
@@ -457,7 +495,8 @@ function renderLab(lab) {
 }
 
 function attachMatrixEvidence(lab, item) {
-  editor(undefined, { project: lab.project, cycle: lab.cycle, caseId: item.caseId, variant: item.variant, name: item.name })
+  editor(undefined, { project: lab.project, cycle: lab.cycle, caseId: item.caseId, variant: item.variant,
+    name: item.name, matrixCaseId: item.id })
 }
 
 function matrixImageDialog(lab, item) {
@@ -470,6 +509,7 @@ function matrixImageDialog(lab, item) {
     + control('execution', '1', undefined, { required: true })
     + control('result', 'Pendiente', results)
     + control('type', 'Otro', types)
+    + control('memberid', '', undefined, { placeholder: 'Ej. FIDO434234234334' })
     + control('date', '', undefined, { type: 'date' })
     + '<div class="actions full"><button type="submit" value="Pendiente" class="primary">Guardar para revisión</button>'
     + '<button type="submit" value="Confirmada">Confirmar imágenes</button></div>'
@@ -579,7 +619,13 @@ function renderEvidence({ items, total }) {
     + (total > 24 ? '<div class="pagination"><button id="prev"' + (page === 1 ? ' disabled' : '') + '>Anterior</button><span>Página ' + page + ' de ' + Math.ceil(total / 24) + '</span><button id="next"' + (page * 24 >= total ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
   const form = $('#filters')
   bind(form, () => {
-    filters = data(form)
+    const values = data(form)
+    if (['project', 'cycle', 'caseId', 'variant', 'execution', 'noVariant'].every(key =>
+      (values[key] || '') === (filters[key] || ''))) {
+      values.executionId = filters.executionId
+      values.matrixCaseId = filters.matrixCaseId
+    }
+    filters = values
     selected.clear()
     page = 1
     return load()
@@ -666,7 +712,7 @@ async function projectReportDialog() {
     ({ project, lab }) => {
       const selectedLab = labs.find(item => item.id === lab && item.project === project)
       if (!projects.includes(project) || (lab && !selectedLab)) throw new Error('Selecciona un proyecto y laboratorio válidos.')
-      return { filters: selectedLab ? { project, cycle: selectedLab.cycle } : { project } }
+      return { filters: selectedLab ? { labId: selectedLab.id } : { projectId: labs.find(item => item.project === project).projectId } }
     },
     () => { if (current === 'reports') load() })
   const projectSelect = form.elements.project
@@ -1205,7 +1251,7 @@ function editor(item, matrixCase) {
     + (!editable ? ' disabled' : '') + '>'
     + '<h3 class="full">Datos del documento</h3>'
     + entry('name', { required: true, full: true, placeholder: 'Ej. Venta con débito' })
-    + entry('type', undefined, types) + entry('folio')
+    + entry('type', undefined, types) + entry('folio') + entry('memberid', { placeholder: 'Ej. FIDO434234234334' })
     + entry('date', { type: 'date' }) + entry('time', { type: 'time' }) + entry('total') + entry('store') + entry('terminal')
     + entry('payment') + entry('originalFolio')
     + '<h3 class="full">Ejecución de prueba</h3>'
@@ -1466,7 +1512,7 @@ function editor(item, matrixCase) {
     }
   })
 
-  if (matrixCase) {
+  if (initial.matrixCaseId) {
     for (const name of ['project', 'cycle', 'caseId', 'variant']) form.elements[name].readOnly = true
   }
   bind(form, async event => {
@@ -1474,7 +1520,8 @@ function editor(item, matrixCase) {
     if (stream) throw new Error('Toma la foto o cierra la cámara antes de guardar.')
     const payload = new FormData()
     payload.append('data', JSON.stringify({
-      ...data(form), status: event.submitter?.value || 'Confirmada', masks, revision: item?.revision
+      ...data(form), status: event.submitter?.value || 'Confirmada', masks, revision: item?.revision,
+      matrixCaseId: initial.matrixCaseId
     }))
     if (original) payload.append('original', original, 'original')
     if (changed && source) payload.append('adjusted', await canvasJPEG(clean), 'ajustada.jpg')

@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { createDatabase } from './database.js'
 import * as projectsExecutions from './migrations/001-projects-executions.js'
 import * as mobileCaptures from './migrations/002-mobile-captures.js'
+import * as executionLabs from './migrations/003-execution-labs.js'
 
-const migrations = [projectsExecutions, mobileCaptures]
+const migrations = [projectsExecutions, mobileCaptures, executionLabs]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()
