@@ -618,11 +618,10 @@ function renderEvidence({ items, total }) {
   countSelection()
 }
 
-function exportDialog() {
-  openDialog('Generar reporte', '<form class="stack" id="export-form">'
+function reportDialog(title, scopeControls, resolveScope, afterCreate) {
+  openDialog(title, '<form class="stack" id="export-form">'
     + control('name', 'Reporte QA', undefined, { label: 'Nombre del reporte', required: true })
-    + control('scope', selected.size ? 'selected' : 'filtered',
-      selected.size ? { selected: 'Seleccionadas (' + selected.size + ')', filtered: 'Resultados filtrados' } : { filtered: 'Resultados filtrados' }, { label: 'Evidencias' })
+    + scopeControls
     + control('format', 'docx', { docx: 'Word (.docx)', xlsx: 'Excel (.xlsx)' }, { label: 'Formato' })
     + control('group', 'caseId', groups, { label: 'Agrupar por' })
     + '<div id="privacy">'
@@ -633,12 +632,52 @@ function exportDialog() {
   form.elements.format.onchange = () => { $('#privacy').hidden = form.elements.format.value === 'xlsx' }
   bind(form, async () => {
     const values = data(form)
-    const { id } = await api('/reports', { method: 'POST', data: {
-      ...values, ...(values.scope === 'selected' ? { ids: [...selected] } : { filters })
-    } })
-    openDialog('Reporte listo', '<div class="stack"><p>El archivo está disponible en la bandeja de reportes.</p><a class="button primary" href="' + reportLink(id) + '">' + icon('export') + 'Descargar reporte</a></div>', true)
+    const { name, format, group, privacy } = values
+    const { id } = await api('/reports', { method: 'POST', data: { name, format, group, privacy, ...resolveScope(values) } })
+    if (form.isConnected) {
+      openDialog('Reporte listo', '<div class="stack"><p>El archivo está disponible en la bandeja de reportes.</p><a class="button primary" href="' + reportLink(id) + '">' + icon('export') + 'Descargar reporte</a></div>', true)
+    }
+    afterCreate?.()
     refreshNotifications()
   }, $('#export-error'))
+  return form
+}
+
+function exportDialog() {
+  const scopes = selected.size
+    ? { selected: 'Seleccionadas (' + selected.size + ')', filtered: 'Resultados filtrados' }
+    : { filtered: 'Resultados filtrados' }
+  reportDialog('Generar reporte', control('scope', selected.size ? 'selected' : 'filtered', scopes, { label: 'Evidencias' }),
+    values => values.scope === 'selected' ? { ids: [...selected] } : { filters })
+}
+
+async function projectReportDialog() {
+  const revision = loadRevision
+  const labs = await api('/functional-labs')
+  if (revision !== loadRevision) return
+  if (!labs.length) {
+    toast('Crea un laboratorio en Funcionales para generar un reporte por proyecto.')
+    return
+  }
+  const projects = [...new Set(labs.map(lab => lab.project))]
+  const form = reportDialog('Reporte por proyecto o laboratorio',
+    control('project', '', options(projects, 'Selecciona un proyecto'), { required: true })
+    + control('lab', '', { '': 'Todo el proyecto' }, { label: 'Laboratorio' }),
+    ({ project, lab }) => {
+      const selectedLab = labs.find(item => item.id === lab && item.project === project)
+      if (!projects.includes(project) || (lab && !selectedLab)) throw new Error('Selecciona un proyecto y laboratorio válidos.')
+      return { filters: selectedLab ? { project, cycle: selectedLab.cycle } : { project } }
+    },
+    () => { if (current === 'reports') load() })
+  const projectSelect = form.elements.project
+  const labSelect = form.elements.lab
+  function updateLabs() {
+    labSelect.replaceChildren(new Option('Todo el proyecto', ''),
+      ...labs.filter(lab => lab.project === projectSelect.value).map(lab => new Option(lab.cycle, lab.id)))
+    labSelect.disabled = !projectSelect.value
+  }
+  projectSelect.onchange = updateLabs
+  updateLabs()
 }
 
 function renderReports(items) {
@@ -647,7 +686,8 @@ function renderReports(items) {
     + '<a class="button" href="' + reportLink(item.id) + '">Descargar</a>'
     + (canEdit() ? '<button data-rename-report="' + item.id + '">Renombrar</button>' : '')
     + (admin() ? '<button class="danger" data-remove-report="' + item.id + '">Eliminar</button>' : '') + '</div></td></tr>')
-  main.innerHTML = heading('Reportes', 'Encuentra y descarga los archivos generados para tus pruebas.')
+  main.innerHTML = heading('Reportes', 'Encuentra y descarga los archivos generados para tus pruebas.',
+    canEdit() ? '<button class="primary" id="project-report">' + icon('plus') + 'Reporte por proyecto o laboratorio</button>' : '')
     + '<section class="panel"><form id="report-filters" class="stack"><div class="grid filters">'
     + control('q', reportFilters.q, undefined, { label: 'Nombre' })
     + control('format', reportFilters.format || '', { '': 'Todos', docx: 'Word', xlsx: 'Excel' }, { label: 'Formato' })
@@ -657,6 +697,7 @@ function renderReports(items) {
     + '</div><div class="actions"><button type="submit">Buscar</button><button type="button" id="clear-reports">Limpiar</button></div></form></section>'
     + '<section class="panel">' + table(['Reporte', 'Formato', 'Agrupación', 'Evidencias', 'Acciones'], rows, 'No se encontraron reportes.') + '</section>'
   const form = $('#report-filters')
+  if (canEdit()) $('#project-report').onclick = act(projectReportDialog)
   bind(form, () => { reportFilters = data(form); return load() })
   $('#clear-reports').onclick = () => { reportFilters = {}; load() }
   for (const button of $$('[data-rename-report]')) button.onclick = () => renameReport(items.find(item => item.id === button.dataset.renameReport))

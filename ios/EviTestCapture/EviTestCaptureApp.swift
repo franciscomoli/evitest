@@ -1,5 +1,7 @@
 import AVFoundation
+import CallKit
 import CoreMotion
+import Darwin
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -1154,10 +1156,47 @@ private struct EvidenceHomeView: View {
 }
 
 @MainActor
+private final class IncomingCallMonitor: NSObject, ObservableObject, CXCallObserverDelegate {
+    @Published private(set) var status = "Sin llamada entrante"
+    private var observer: CXCallObserver?
+
+    func start() {
+        guard observer == nil else { return }
+        let observer = CXCallObserver()
+        self.observer = observer
+        observer.setDelegate(self, queue: .main)
+        updateStatus()
+    }
+
+    func stop() {
+        observer?.setDelegate(nil, queue: nil)
+        observer = nil
+        updateStatus()
+    }
+
+    nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
+        // CallKit delivers this delegate on the main queue configured in start().
+        MainActor.assumeIsolated { updateStatus() }
+    }
+
+    private func updateStatus() {
+        let incoming = observer?.calls.filter { !$0.isOutgoing && !$0.hasEnded } ?? []
+        if incoming.contains(where: { !$0.hasConnected }) {
+            status = "Llamada entrante"
+        } else if !incoming.isEmpty {
+            status = "Llamada entrante en curso"
+        } else {
+            status = "Sin llamada entrante"
+        }
+    }
+}
+
+@MainActor
 private struct ProtoView: View {
     let api: CaptureAPI
     @Environment(\.scenePhase) private var scenePhase
     @State private var motion = CMMotionManager()
+    @StateObject private var calls = IncomingCallMonitor()
     @State private var authorized = false
     @State private var checking = true
     @State private var error: String?
@@ -1171,6 +1210,19 @@ private struct ProtoView: View {
     var body: some View {
         List {
             if authorized {
+                Section("Red y reloj") {
+                    TimelineView(.periodic(from: .now, by: 3)) { _ in
+                        LabeledContent("IP Wi-Fi", value: wifiAddress ?? "No disponible")
+                    }
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        LabeledContent {
+                            Text(context.date, format: .dateTime.day().month().year().hour().minute().second())
+                                .monospacedDigit()
+                        } label: {
+                            Text("Fecha y hora")
+                        }
+                    }
+                }
                 Section("Nivel de burbuja") {
                     Text("Pon el iPhone boca arriba sobre una superficie y observa cuánto se inclina.")
                         .font(.subheadline).foregroundStyle(EviTheme.muted)
@@ -1199,6 +1251,9 @@ private struct ProtoView: View {
                         }, unit: "µT")
                     }
                 }
+                Section("Llamadas") {
+                    LabeledContent("Estado", value: calls.status)
+                }
                 Section {
                     LabeledContent("Conexión", value: api.baseURL.scheme == "https" ? "HTTPS" : "HTTP local sin cifrar")
                     LabeledContent("Sesión", value: "Administrador verificado")
@@ -1220,10 +1275,45 @@ private struct ProtoView: View {
         .scrollContentBackground(.hidden)
         .background(EviTheme.background)
         .task(id: AccessCheck(phase: scenePhase, retry: retry)) {
-            if scenePhase == .active { await verifyAccess() }
-            else { stopMonitoring() }
+            if scenePhase == .active {
+                await verifyAccess()
+            } else {
+                stopMonitoring()
+                if scenePhase == .background {
+                    authorized = false
+                    calls.stop()
+                }
+            }
         }
-        .onDisappear { stopMonitoring() }
+        .onDisappear {
+            authorized = false
+            stopMonitoring()
+            calls.stop()
+        }
+    }
+
+    private var wifiAddress: String? {
+        var interfaces: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&interfaces) == 0, let interfaces else { return nil }
+        defer { freeifaddrs(interfaces) }
+
+        var ipv6: String?
+        for interface in sequence(first: interfaces, next: { $0.pointee.ifa_next }) {
+            let entry = interface.pointee
+            guard String(cString: entry.ifa_name) == "en0",
+                  entry.ifa_flags & UInt32(IFF_RUNNING) != 0,
+                  let address = entry.ifa_addr else { continue }
+            let family = Int32(address.pointee.sa_family)
+            guard family == AF_INET || family == AF_INET6 else { continue }
+
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host,
+                              socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let ip = String(cString: host)
+            if family == AF_INET { return ip }
+            if !ip.hasPrefix("fe80:"), ipv6 == nil { ipv6 = ip }
+        }
+        return ipv6
     }
 
     private var cameraPermission: String {
@@ -1253,6 +1343,7 @@ private struct ProtoView: View {
     }
 
     private func verifyAccess() async {
+        authorized = false
         stopMonitoring()
         checking = true
         error = nil
@@ -1261,6 +1352,7 @@ private struct ProtoView: View {
             guard !Task.isCancelled, scenePhase == .active else { return }
             authorized = account.role == "admin"
             if authorized {
+                calls.start()
                 if motion.isDeviceMotionAvailable {
                     motion.deviceMotionUpdateInterval = 0.1
                     motion.startDeviceMotionUpdates()
@@ -1271,17 +1363,19 @@ private struct ProtoView: View {
                 if motion.isAccelerometerAvailable { motion.startAccelerometerUpdates() }
                 if motion.isGyroAvailable { motion.startGyroUpdates() }
                 if motion.isMagnetometerAvailable { motion.startMagnetometerUpdates() }
+            } else {
+                calls.stop()
             }
             checking = false
         } catch {
             guard !Task.isCancelled, scenePhase == .active else { return }
+            calls.stop()
             self.error = error.localizedDescription
             checking = false
         }
     }
 
     private func stopMonitoring() {
-        authorized = false
         motion.stopDeviceMotionUpdates()
         motion.stopAccelerometerUpdates()
         motion.stopGyroUpdates()

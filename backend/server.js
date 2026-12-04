@@ -20,10 +20,22 @@ if (key.length !== 32 || !/^[0-9a-f]{64}$/i.test(env.DATA_KEY)) {
 }
 const origin = new URL(env.PUBLIC_ORIGIN || 'http://localhost:8787')
 if (production && origin.protocol !== 'https:') throw new Error('PUBLIC_ORIGIN requiere HTTPS en producción.')
+const localOrigin = !production && env.LOCAL_ORIGIN ? new URL(env.LOCAL_ORIGIN) : null
+if (localOrigin && (localOrigin.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(localOrigin.hostname))) {
+  throw new Error('LOCAL_ORIGIN requiere una URL HTTP de loopback.')
+}
 const secureCookie = origin.protocol === 'https:'
-const cookieName = secureCookie ? '__Host-evitest' : 'evitest'
-const cookie = { httpOnly: true, secure: secureCookie, sameSite: 'strict', path: '/' }
+const cookie = { httpOnly: true, sameSite: 'strict', path: '/' }
 const pool = await createDatabase(env)
+
+function requestOrigin(req) {
+  return localOrigin && req.get('host') === localOrigin.host ? localOrigin : origin
+}
+
+function sessionCookie(req) {
+  const secure = requestOrigin(req).protocol === 'https:'
+  return { name: secure ? '__Host-evitest' : 'evitest', options: { ...cookie, secure } }
+}
 
 const authTagLength = 16
 const sealedHeaderLength = 12 + authTagLength
@@ -178,7 +190,7 @@ app.use((req, res, next) => {
   res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
   if (req.path.startsWith('/api')) {
     res.set('Cache-Control', 'no-store')
-    if (!['GET', 'HEAD'].includes(req.method) && req.get('origin') !== origin.origin) {
+    if (!['GET', 'HEAD'].includes(req.method) && req.get('origin') !== requestOrigin(req).origin) {
       fail(403, 'Origen de solicitud inválido. Abre la aplicación desde PUBLIC_ORIGIN.')
     }
   }
@@ -221,12 +233,14 @@ app.post('/api/login', throttle(12, 15), async (req, res) => {
     await db.execute('INSERT INTO qa_sessions VALUES (?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 12 HOUR))', [hash(token), user.id])
     await audit(db, user.id, 'login')
   })
-  res.cookie(cookieName, token, { ...cookie, maxAge: 43_200_000 })
+  const { name, options } = sessionCookie(req)
+  res.cookie(name, token, { ...options, maxAge: 43_200_000 })
     .json({ id: user.id, email: user.email, role: user.role })
 })
 
 function sessionToken(req) {
-  const token = req.headers.cookie?.split(/;\s*/).find(part => part.startsWith(cookieName + '='))?.split('=')[1]
+  const { name } = sessionCookie(req)
+  const token = req.headers.cookie?.split(/;\s*/).find(part => part.startsWith(name + '='))?.split('=')[1]
   return /^[0-9a-f]{64}$/.test(token ?? '') ? token : ''
 }
 
@@ -255,7 +269,8 @@ app.post('/api/logout', async (req, res) => {
     await db.execute('DELETE FROM qa_sessions WHERE token=?', [hash(req.token)])
     await audit(db, req.user.id, 'logout')
   })
-  res.clearCookie(cookieName, cookie).sendStatus(204)
+  const { name, options } = sessionCookie(req)
+  res.clearCookie(name, options).sendStatus(204)
 })
 
 function validateTemplate(body) {

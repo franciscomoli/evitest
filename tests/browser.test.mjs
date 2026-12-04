@@ -126,6 +126,23 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await shown('#evidence-form')
   assert.equal(await evaluate('return document.querySelector("#evidence-form [name=cycle]").value'), 'Laboratorio del navegador')
   await click('#close-dialog')
+  await click('[data-view=reports]')
+  await shown('#project-report')
+  await click('#project-report')
+  await shown('#export-form [name=project]')
+  const labChoice = await evaluate(`const form = document.querySelector('#export-form');
+    form.elements.project.value = 'Proyecto del navegador';
+    form.elements.project.dispatchEvent(new Event('change'));
+    return [...form.elements.lab.options].find(option => option.textContent === 'Laboratorio del navegador')?.value;`)
+  assert.ok(labChoice, 'No apareció el laboratorio del proyecto')
+  await click('#export-form [name=lab] option[value="' + labChoice + '"]')
+  await click('#export-form [name=format] option[value=xlsx]')
+  await click('#export-form button[type=submit]')
+  await shown('#modal a[href$="/file"]')
+  await click('#close-dialog')
+  await until(() => evaluate(`return [...document.querySelectorAll('main tbody tr')].some(row =>
+    row.cells[0].textContent.includes('Reporte QA') && row.cells[1].textContent === 'XLSX' && row.cells[3].textContent === '2');`),
+  'La bandeja no mostró el reporte con las dos evidencias del laboratorio')
   await click('[data-view=functional]')
   await shown('#edit-lab')
   await click('#edit-lab')

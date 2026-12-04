@@ -2,19 +2,34 @@
 
 Aplicación web para registrar evidencias de pruebas POS desde un navegador, revisar los datos de documentos y descargar reportes QA.
 
-## Ejecutar la demo
+## Levantar el backend y el frontend en local
 
 Requisitos: Docker con Compose y el puerto local 8787 disponible. Si ya existe un archivo `.env`, conserva su clave `DATA_KEY`.
 
-```sh
-cp -n .env.example .env
-# Genera la clave y copia la salida al campo DATA_KEY de .env.
-openssl rand -hex 32
-docker compose --profile demo-db up --build -d --wait
-docker compose logs -f api
-```
+Desde la raíz del repositorio:
 
-Abre [http://localhost:8787](http://localhost:8787) si usas la configuración de ejemplo. Con una configuración existente, abre la URL de `PUBLIC_ORIGIN`. La API ofrece `/api/health` para comprobar la conexión a la base.
+1. Si todavía no tienes `.env`, ejecuta `cp -n .env.example .env`. Si `DATA_KEY` está vacía, ejecuta `openssl rand -hex 32` y pega el resultado en ese campo.
+2. Levanta MySQL y espera a que esté listo.
+
+   ```sh
+   docker compose --profile demo-db up -d --wait db
+   ```
+
+3. Levanta el backend (`api`).
+
+   ```sh
+   docker compose up --build -d --wait api
+   ```
+
+4. Levanta el frontend (`web`). Caddy (servidor ) sirve la web y reenvía `/api` al backend.
+
+   ```sh
+   docker compose up --build -d --wait web
+   ```
+
+5. Abre [http://localhost:8787](http://localhost:8787) con la configuración de ejemplo. Comprueba la conexión a MySQL con `curl -fsS http://localhost:8787/api/health`. Para ver los logs, ejecuta `docker compose logs -f api web`.
+
+Para levantar los tres servicios en un solo comando, ejecuta `docker compose --profile demo-db up --build -d --wait`.
 
 Credenciales de la demo
 
@@ -25,6 +40,26 @@ Credenciales de la demo
 
 
 La carga inicial agrega una venta con débito y su nota de crédito al proyecto **POS Retail**, ciclo **Regresión POS**, caso **TC-002**, variante **P04-A**, ejecución **1**. La demo usa un volumen MySQL persistente. `docker compose --profile demo-db stop` detiene los servicios conservando los datos. El archivo `.env` contiene secretos y se mantiene fuera de Git.
+
+## Levantar un túnel HTTPS temporal
+
+Usa el túnel con datos ficticios de la demo. La URL es pública mientras el túnel esté abierto. [Documentación de Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+
+1. En macOS, instala `cloudflared` con `brew install cloudflared`. [Instalación en otros sistemas](https://developers.cloudflare.com/tunnel/downloads/)
+2. Con el backend y el frontend arriba, abre otra terminal y ejecuta:
+
+   ```sh
+   cloudflared tunnel --url http://127.0.0.1:8787
+   ```
+
+3. Copia la URL HTTPS que imprime `cloudflared` y úsala como `PUBLIC_ORIGIN` en `.env`. Mantén `SITE_ADDRESS=:80` para que Caddy siga recibiendo HTTP local. Recrea el backend para aplicar el cambio.
+
+   ```sh
+   docker compose up -d --wait api
+   ```
+
+4. Abre la URL HTTPS del túnel desde el celular o el computador e inicia sesión. Usa esa misma URL para comprobar `/api/health`.
+5. Para cerrar el túnel, presiona **Ctrl+C** en la terminal de `cloudflared`. Restaura `PUBLIC_ORIGIN=http://localhost:8787` y vuelve a ejecutar `docker compose up -d --wait api` para iniciar sesión en local. Cada túnel nuevo genera otra URL.
 
 ## Alternar entre MySQL local y QA en Hostinger
 
