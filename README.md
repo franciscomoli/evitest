@@ -114,6 +114,12 @@ La migración `003-execution-labs` vincula las ejecuciones existentes con sus la
 
 Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members view** o **transaction amount view** e ingresar un **Member ID** opcional con formato RUT o FIDO seguido de dígitos. El campo se guarda cifrado con los datos del documento.
 
+## Pruebas no funcionales
+
+Cada prueba no funcional de un proyecto tiene una ejecución y usa **k6**. Nace **Pendiente** y se puede cerrar una vez como **Ejecutado** o **Fallado**. Abre la prueba por su nombre para ver el estado, editar sus observaciones o adjuntar un reporte HTML si aún no tiene uno. Desde la lista y el detalle puedes ver el reporte o descargar el archivo original.
+
+La migración `004-non-functional-detail` agrega la herramienta y las observaciones. Los resultados anteriores **Aprobado** y **Fallido** se convierten en **Ejecutado** y **Fallado**, respectivamente. Los registros bloqueados quedan pendientes.
+
 ## Plantillas OCR
 
 Al pulsar **Nueva plantilla**, elige **Tipo 1 · Manual** para configurar zonas, etiquetas o posiciones, **Tipo 2 · Desde texto** para asignar campos desde el OCR o **Tipo 3 · Regex** para extraer valores con una expresión regular por campo.

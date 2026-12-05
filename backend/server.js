@@ -255,7 +255,7 @@ const matrixImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMat
   .array('images', maxMatrixImages)
 const mobileImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMatrixImages * 2, fields: 1, fieldSize: 36_000 } })
   .fields([{ name: 'images', maxCount: maxMatrixImages }, { name: 'adjusted', maxCount: maxMatrixImages }])
-const htmlReport = multer({ limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, fieldSize: 8_000 } })
+const htmlReport = multer({ limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, fieldSize: 24_000 } })
   .single('report')
 const throttle = (limit, minutes) => rateLimit({
   limit, windowMs: minutes * 60_000, handler: (_req, res) => res.status(429).json({ error: 'Demasiadas solicitudes. Reintenta en unos minutos.' })
@@ -988,16 +988,26 @@ const testSections = {
   'non-functional': ['No funcional'],
   security: ['Inspección de código', 'Detección de secretos', 'Pentest', 'Análisis de dependencias']
 }
+const nonFunctionalResults = ['Pendiente', 'Ejecutado', 'Fallado']
 
 function recordCategories(section) {
   if (!Object.hasOwn(testSections, section)) fail(404, 'Sección de pruebas no encontrada.')
   return testSections[section]
 }
 
+function sealTestReport(file, id) {
+  if (!file) return null
+  if (!/\.html?$/i.test(file.originalname) || !file.size || file.buffer.includes(0)) {
+    fail(400, 'Adjunta un archivo HTML válido.')
+  }
+  return seal(file.buffer, id + ':test-report')
+}
+
 app.get('/api/test-records/:section', async (req, res) => {
   const { section } = req.params
   const categories = recordCategories(section)
-  const [items] = await pool.execute(`SELECT id,project,project_id AS projectId,name,category,result,created,(report IS NOT NULL) AS hasReport
+  const [items] = await pool.execute(`SELECT id,project,project_id AS projectId,name,category,result,created,
+    (report IS NOT NULL) AS hasReport${section === 'non-functional' ? ',tool' : ''}
     FROM qa_test_records WHERE section=? ORDER BY created DESC,id`, [section])
   res.json({ categories, items })
 })
@@ -1007,23 +1017,65 @@ app.post('/api/test-records/:section', edit, htmlReport, async (req, res) => {
   const categories = recordCategories(section)
   let data
   try { data = JSON.parse(req.body?.data) } catch { fail(400, 'Faltan los datos de la prueba.') }
-  const { name, project, category, result } = data ?? {}
-  if (!categories.includes(category) || !results.includes(result)) fail(400, 'Revisa el tipo y el resultado de la prueba.')
-  const id = randomUUID()
-  const values = [id, req.user.id, section, matrixText(project, 'Proyecto', 120, true),
-    matrixText(name, 'Nombre', 120, true), category, result]
-  const file = req.file
-  if (file && (!/\.html?$/i.test(file.originalname) || !file.size || file.buffer.includes(0))) {
-    fail(400, 'Adjunta un archivo HTML válido.')
+  const { name, project, category, result, tool, observations } = data ?? {}
+  const nonFunctional = section === 'non-functional'
+  if (!categories.includes(category) || (!nonFunctional && !results.includes(result))) fail(400, 'Revisa el tipo y el resultado de la prueba.')
+  if (nonFunctional && ((result !== undefined && result !== 'Pendiente') || (tool !== undefined && tool !== 'k6'))) {
+    fail(400, 'La prueba no funcional comienza como Pendiente y usa k6.')
   }
-  const report = file ? seal(file.buffer, id + ':test-report') : null
+  const id = randomUUID()
+  const projectName = matrixText(project, 'Proyecto', 120, true)
+  const testName = matrixText(name, 'Nombre', 120, true)
+  const notes = nonFunctional ? matrixText(observations ?? '', 'Observaciones', 4000) : ''
+  const report = sealTestReport(req.file, id)
   await transaction(async db => {
-    const projectId = await resolveProject(db, values[3])
-    await db.execute('INSERT INTO qa_test_records (id,owner,section,project,name,category,result,report,project_id) VALUES (?,?,?,?,?,?,?,?,?)',
-      [...values, report, projectId])
+    const projectId = await resolveProject(db, projectName)
+    if (nonFunctional) {
+      const [[existing]] = await db.execute(`SELECT id FROM qa_test_records
+        WHERE section='non-functional' AND project_id=? AND name=? LIMIT 1 FOR UPDATE`, [projectId, testName])
+      if (existing) fail(409, 'Ya existe una prueba no funcional con ese nombre en el proyecto.')
+    }
+    await db.execute(`INSERT INTO qa_test_records (id,owner,section,project,name,category,result,report,project_id,tool,observations)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [id, req.user.id, section, projectName, testName, category,
+      nonFunctional ? 'Pendiente' : result, report, projectId, nonFunctional ? 'k6' : null,
+      notes ? seal(notes, id + ':test-observations') : null])
     await audit(db, req.user.id, 'test.record.create', id)
   })
   res.status(201).json({ id })
+})
+
+app.get('/api/test-records/non-functional/:id', async (req, res) => {
+  const { id } = req.params
+  if (!uuid(id)) fail(404, 'Prueba no funcional no encontrada.')
+  const [[record]] = await pool.execute(`SELECT id,name,project,tool,result,observations,created,(report IS NOT NULL) AS hasReport
+    FROM qa_test_records WHERE section='non-functional' AND id=?`, [id])
+  if (!record) fail(404, 'Prueba no funcional no encontrada.')
+  res.json({ ...record, observations: record.observations ? open(record.observations, id + ':test-observations').toString('utf8') : '' })
+})
+
+app.patch('/api/test-records/non-functional/:id', edit, htmlReport, async (req, res) => {
+  const { id } = req.params
+  if (!uuid(id)) fail(404, 'Prueba no funcional no encontrada.')
+  let data = req.body
+  if (req.is('multipart/form-data')) {
+    try { data = JSON.parse(req.body?.data ?? '{}') } catch { fail(400, 'Revisa los datos de la prueba.') }
+  }
+  const { result, observations } = data ?? {}
+  if (result !== undefined && !nonFunctionalResults.includes(result)) fail(400, 'Selecciona un estado válido.')
+  const notes = observations === undefined ? undefined : matrixText(observations, 'Observaciones', 4000)
+  const report = sealTestReport(req.file, id)
+  if (result === undefined && notes === undefined && !report) fail(400, 'Indica un estado, observaciones o un reporte.')
+  await transaction(async db => {
+    const [[record]] = await db.execute(`SELECT result,observations,(report IS NOT NULL) AS hasReport FROM qa_test_records
+      WHERE section='non-functional' AND id=? FOR UPDATE`, [id])
+    if (!record) fail(404, 'Prueba no funcional no encontrada.')
+    if (result && result !== record.result && record.result !== 'Pendiente') fail(409, 'Esta prueba ya tiene un resultado final.')
+    if (report && record.hasReport) fail(409, 'Esta prueba ya tiene un reporte HTML original.')
+    await db.execute('UPDATE qa_test_records SET result=?,observations=?,report=COALESCE(?,report) WHERE id=?',
+      [result ?? record.result, notes === undefined ? record.observations : notes ? seal(notes, id + ':test-observations') : null, report, id])
+    await audit(db, req.user.id, 'test.record.update', id)
+  })
+  res.sendStatus(204)
 })
 
 app.get('/api/test-records/:section/:id/report', async (req, res) => {
@@ -1316,7 +1368,7 @@ app.patch('/api/users/:id', admin, async (req, res) => {
 app.use('/api', (_req, _res) => fail(404, 'Ruta no encontrada.'))
 if (env.SERVE_FRONTEND !== '0') app.use(express.static(fileURLToPath(new URL('../frontend', import.meta.url))))
 app.use((error, req, res, _next) => {
-  if (error instanceof multer.MulterError && req.route?.path === '/api/test-records/:section') {
+  if (error instanceof multer.MulterError && ['/api/test-records/:section', '/api/test-records/non-functional/:id'].includes(req.route?.path)) {
     return res.status(400).json({ error: 'Adjunta un archivo HTML de hasta 2 MB.' })
   }
   if (error instanceof multer.MulterError && ['/api/mobile/evidences', '/api/functional-labs/:id/cases/:case/evidences'].includes(req.route?.path)) {

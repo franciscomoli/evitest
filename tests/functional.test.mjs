@@ -581,12 +581,32 @@ test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada',
   await editor(security, 400, { method: 'POST', data: report(metadata, 'reporte.txt') })
   const { id } = await (await editor(security, 201, { method: 'POST', data: report(metadata) })).json()
   const { id: withoutReport } = await (await editor(nonFunctional, 201, { method: 'POST',
-    data: report({ ...metadata, name: 'Rendimiento de caja', category: 'No funcional' }, null) })).json()
+    data: report({ ...metadata, name: 'Rendimiento de caja', category: 'No funcional', result: 'Pendiente', observations: 'Carga inicial' }, null) })).json()
+  const detailPath = nonFunctional + '/' + withoutReport
+  const initial = await (await viewer(detailPath)).json()
+  assert.deepEqual([initial.name, initial.tool, initial.result, initial.observations],
+    ['Rendimiento de caja', 'k6', 'Pendiente', 'Carga inicial'])
+  await editor(nonFunctional, 409, { method: 'POST', data: report({ ...metadata, name: initial.name,
+    category: 'No funcional', result: 'Pendiente' }, null) })
+  await editor(nonFunctional, 400, { method: 'POST', data: report({ ...metadata, name: 'Otro nombre',
+    category: 'No funcional', result: 'Ejecutado' }, null) })
+  await viewer(detailPath, 403, { method: 'PATCH', data: { result: 'Ejecutado' } })
+  await editor(detailPath, 400, { method: 'PATCH', data: { result: 'Aprobado' } })
+  await editor(detailPath, 204, { method: 'PATCH', data: { result: 'Ejecutado', observations: 'Carga completada' } })
+  await editor(detailPath, 409, { method: 'PATCH', data: { result: 'Fallado' } })
+  await editor(detailPath, 409, { method: 'PATCH', data: { result: 'Pendiente' } })
+  await editor(detailPath, 204, { method: 'PATCH', data: { observations: 'Segunda observación' } })
+  const final = await (await viewer(detailPath)).json()
+  assert.deepEqual([final.result, final.observations], ['Ejecutado', 'Segunda observación'])
   const items = await (await viewer(security)).json()
   assert.equal(items.items.length, 1)
   assert.ok(items.items[0].hasReport)
   assert.ok(items.categories.includes('Detección de secretos'))
   await viewer(nonFunctional + '/' + withoutReport + '/report', 404)
+  await editor(detailPath, 204, { method: 'PATCH', data: report({}) })
+  await editor(detailPath, 409, { method: 'PATCH', data: report({}) })
+  assert.match(await (await viewer(detailPath + '/report')).text(), /Informe estático/)
+  assert.match((await viewer(detailPath + '/report?view=download')).headers.get('content-disposition'), /attachment/)
   await viewer(nonFunctional + '/' + id + '/report', 404)
   const reportPath = security + '/' + id + '/report'
   await client()(reportPath, 401)
@@ -614,9 +634,12 @@ test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada',
   const file = new Blob(['<script type="module">contenidoActivo()</script>'
     + '<script id="data" type="application/json; charset=utf-8; gzip; base64">' + embedded + '</script>'], { type: 'text/html' })
   const body = new FormData()
-  body.append('data', JSON.stringify({ ...metadata, name: 'Rendimiento k6', category: 'No funcional' }))
+  body.append('data', JSON.stringify({ ...metadata, name: 'Rendimiento k6', category: 'No funcional', result: 'Pendiente' }))
   body.append('report', file, 'k6.html')
   const { id: k6Id } = await (await editor(nonFunctional, 201, { method: 'POST', data: body })).json()
+  await editor(nonFunctional + '/' + k6Id, 204, { method: 'PATCH', data: { result: 'Fallado', observations: 'Umbral excedido' } })
+  const failed = await (await viewer(nonFunctional + '/' + k6Id)).json()
+  assert.deepEqual([failed.result, failed.tool, failed.observations, failed.hasReport], ['Fallado', 'k6', 'Umbral excedido', 1])
   const k6 = await (await viewer(nonFunctional + '/' + k6Id + '/report')).text()
   assert.match(k6, /<h1>Reporte k6<\/h1>/)
   assert.match(k6, /Solicitudes HTTP<\/span><strong>125<\/strong>/)

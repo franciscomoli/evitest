@@ -200,8 +200,8 @@ function control(name, value = '', options, settings = {}) {
 
 const options = (items, text = 'Todos') => ({ '': text, ...Object.fromEntries(items.map(item => [item, item])) })
 function pill(value, count) {
-  const style = ['Confirmada', 'Aprobado'].includes(value) ? 'ok'
-    : ['Pendiente', 'En revisión', 'Bloqueado'].includes(value) ? 'pending' : value === 'Fallido' ? 'error' : ''
+  const style = ['Confirmada', 'Aprobado', 'Ejecutado'].includes(value) ? 'ok'
+    : ['Pendiente', 'En revisión', 'Bloqueado'].includes(value) ? 'pending' : ['Fallido', 'Fallado'].includes(value) ? 'error' : ''
   return '<span class="pill ' + style + '">' + escape(count === undefined ? value : value + ': ' + count) + '</span>'
 }
 function table(head, rows, empty) {
@@ -247,18 +247,36 @@ function testReportUrl(section, id) {
   return '/api/test-records/' + section + '/' + encodeURIComponent(id) + '/report'
 }
 
+function testRecordPayload(form, values) {
+  const file = $('#test-record-file', form)?.files[0]
+  if (file && (!/\.html?$/i.test(file.name) || file.size > 2 * 1024 * 1024)) {
+    throw new Error('Adjunta un archivo HTML de hasta 2 MB.')
+  }
+  const body = new FormData()
+  body.append('data', JSON.stringify(values))
+  if (file) body.append('report', file)
+  return body
+}
+
 function renderTestRecords(section, title, { categories, items }) {
-  const rows = items.map((item, index) => '<tr><td>' + escape(item.name) + '</td><td>' + escape(item.project)
-    + '</td><td>' + escape(item.category) + '</td><td>' + pill(item.result)
+  const nonFunctional = section === 'non-functional'
+  const rows = items.map((item, index) => '<tr><td>'
+    + (nonFunctional ? '<button class="link" data-non-functional="' + escape(item.id) + '">' + escape(item.name) + '</button>' : escape(item.name))
+    + '</td><td>' + escape(item.project)
+    + '</td><td>' + escape(nonFunctional ? item.tool : item.category) + '</td><td>' + pill(item.result)
     + '</td><td class="cell-nowrap">' + stamp(item.created) + '</td><td>'
     + (item.hasReport ? '<div class="actions"><button data-test-report="' + index + '">Ver HTML</button>'
-      + (section === 'non-functional' ? '<a class="button" download href="'
+      + (nonFunctional ? '<a class="button" download href="'
         + escape(testReportUrl(section, item.id)) + '?view=download">Descargar original</a>' : '') + '</div>' : '—') + '</td></tr>')
   main.innerHTML = heading(title, section === 'security' ? 'Registro de pruebas de seguridad.' : 'Registro de pruebas no funcionales.',
     canEdit() ? '<button class="primary" id="new-test-record">Nueva prueba</button>' : '')
-    + '<section class="panel">' + table(['Nombre', 'Proyecto', 'Tipo', 'Resultado', 'Fecha', 'Reporte'], rows,
+    + '<section class="panel">' + table(['Nombre', 'Proyecto', nonFunctional ? 'Herramienta' : 'Tipo',
+      nonFunctional ? 'Estado' : 'Resultado', 'Fecha', 'Reporte'], rows,
       'Todavía no hay pruebas registradas.') + '</section>'
   if (canEdit()) $('#new-test-record').onclick = () => testRecordDialog(section, categories)
+  for (const button of $$('[data-non-functional]', main)) {
+    button.onclick = act(() => openNonFunctionalRecord(button.dataset.nonFunctional))
+  }
   for (const button of $$('[data-test-report]', main)) {
     button.onclick = () => {
       const item = items[button.dataset.testReport]
@@ -267,15 +285,50 @@ function renderTestRecords(section, title, { categories, items }) {
   }
 }
 
-function openTestReport(name, url) {
+async function openNonFunctionalRecord(id) {
+  const path = '/test-records/non-functional/' + id
+  const revision = loadRevision
+  const item = await api(path)
+  if (revision !== loadRevision) return
+  const report = testReportUrl('non-functional', id)
+  openDialog(item.name, '<form class="dialog-body grid" id="non-functional-form">'
+    + '<p><strong>Proyecto</strong><br>' + escape(item.project) + '</p>'
+    + '<p><strong>Herramienta</strong><br>' + escape(item.tool) + '</p>'
+    + (canEdit() && item.result === 'Pendiente'
+      ? control('result', item.result, ['Pendiente', 'Ejecutado', 'Fallado'], { label: 'Estado' })
+      : '<p><strong>Estado</strong><br>' + pill(item.result) + '</p>')
+    + (canEdit() ? control('observations', item.observations, undefined, { type: 'textarea', full: true })
+      : '<div class="full"><strong>Observaciones</strong><p class="case-text">' + escape(item.observations || '—') + '</p></div>')
+    + (canEdit() && !item.hasReport ? '<label class="full">Reporte HTML<input id="test-record-file" type="file" accept=".html,.htm,text/html"></label>' : '')
+    + '<div class="actions full">'
+    + (canEdit() ? '<button type="submit" class="primary">Guardar cambios</button>' : '')
+    + (item.hasReport ? '<button type="button" id="non-functional-report">Ver HTML</button>'
+      + '<a class="button" download href="' + escape(report) + '?view=download">Descargar original</a>' : '')
+    + '</div><p class="full error-text" id="non-functional-error" role="alert"></p></form>', true)
+  const form = $('#non-functional-form')
+  if (canEdit()) bind(form, async () => {
+    const values = data(form)
+    const payload = $('#test-record-file', form)?.files.length ? testRecordPayload(form, values) : values
+    await api(path, { method: 'PATCH', data: payload })
+    if (!form.isConnected) return
+    await load('nonFunctional')
+    if (form.isConnected && current === 'nonFunctional') await openNonFunctionalRecord(id)
+  }, $('#non-functional-error'))
+  if (item.hasReport) $('#non-functional-report').onclick = () => openTestReport(item.name, report,
+    act(() => openNonFunctionalRecord(id)))
+}
+
+function openTestReport(name, url, onBack) {
   const original = url + '?view=original'
   openDialog(name, '<div class="dialog-body">'
+    + (onBack ? '<button id="back-to-non-functional" type="button">Volver a la prueba</button>' : '')
     + '<div class="actions test-report-options" hidden><button id="report-summary" aria-pressed="true">Resumen</button>'
     + '<button id="report-original" aria-pressed="false">HTML original</button></div>'
     + '<iframe class="test-report-frame" sandbox title="Reporte HTML" src="' + escape(url) + '"></iframe></div>')
   const iframe = $('.test-report-frame', dialog)
   const summaryButton = $('#report-summary')
   const originalButton = $('#report-original')
+  if (onBack) $('#back-to-non-functional').onclick = onBack
   const show = originalView => {
     iframe.setAttribute('sandbox', originalView ? 'allow-scripts' : '')
     iframe.src = originalView ? original : url
@@ -290,24 +343,21 @@ function openTestReport(name, url) {
 }
 
 function testRecordDialog(section, categories) {
+  const nonFunctional = section === 'non-functional'
   openDialog('Nueva prueba', '<form class="dialog-body grid" id="test-record-form">'
     + control('project', '', undefined, { required: true })
     + control('name', '', undefined, { label: 'Nombre de la prueba', required: true })
-    + control('category', categories[0], categories, { label: 'Tipo de prueba' })
-    + control('result', 'Pendiente', results)
+    + (nonFunctional ? '<p><strong>Herramienta</strong><br>k6</p><p><strong>Estado</strong><br>' + pill('Pendiente') + '</p>'
+      + control('observations', '', undefined, { type: 'textarea', full: true })
+      : control('category', categories[0], categories, { label: 'Tipo de prueba' }) + control('result', 'Pendiente', results))
     + '<label class="full">Reporte HTML<input id="test-record-file" type="file" accept=".html,.htm,text/html"></label>'
     + '<p class="helper full">Opcional. Archivos HTML de hasta 2 MB.</p>'
     + '<div class="actions full"><button class="primary" type="submit">Guardar prueba</button></div>'
     + '<p class="full error-text" id="test-record-error" role="alert"></p></form>', true)
   const form = $('#test-record-form')
   bind(form, async () => {
-    const file = $('#test-record-file').files[0]
-    if (file && (!/\.html?$/i.test(file.name) || file.size > 2 * 1024 * 1024)) {
-      throw new Error('Adjunta un archivo HTML de hasta 2 MB.')
-    }
-    const body = new FormData()
-    body.append('data', JSON.stringify(data(form)))
-    if (file) body.append('report', file)
+    const values = data(form)
+    const body = testRecordPayload(form, nonFunctional ? { ...values, category: categories[0] } : values)
     await api('/test-records/' + section, { method: 'POST', data: body })
     if (!form.isConnected) return
     closeDialog()

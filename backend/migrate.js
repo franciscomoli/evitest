@@ -4,8 +4,9 @@ import { createDatabase } from './database.js'
 import * as projectsExecutions from './migrations/001-projects-executions.js'
 import * as mobileCaptures from './migrations/002-mobile-captures.js'
 import * as executionLabs from './migrations/003-execution-labs.js'
+import * as nonFunctionalDetail from './migrations/004-non-functional-detail.js'
 
-const migrations = [projectsExecutions, mobileCaptures, executionLabs]
+const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()
