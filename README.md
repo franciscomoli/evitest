@@ -96,7 +96,7 @@ HTTPS_PORT=443
 1. Ejecuta nuevamente `docker compose --profile demo-db up -d`. Permite conexiones locales al puerto 443 en el firewall si hace falta.
 2. Caddy genera una CA local. Exporta **solo el certificado raíz público** con `docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./evitest-local-ca.crt`. Instálalo y confía en él en los dispositivos de prueba. En iOS, después de instalar el perfil, activa la confianza total en Ajustes → General → Información → Ajustes de confianza de certificados. En Android, la opción suele estar en Seguridad → Instalar certificado → Certificado de CA. La ubicación depende del fabricante y las políticas del dispositivo. Retira la CA de los dispositivos al terminar.
 3. Abre exactamente la URL HTTPS configurada en ambos dispositivos. Si el equipo está gestionado y no admite una CA local, usa el despliegue con DNS público descrito más abajo. Para probar solo la carga en una red privada con datos ficticios, puedes usar `SITE_ADDRESS=:80`, `BIND_ADDRESS=192.168.1.50`, `HTTP_PORT=8787` y `PUBLIC_ORIGIN=http://192.168.1.50:8787`. Sustituye la IP por la de tu equipo y permite el puerto en el firewall si hace falta. El permiso de cámara web depende de un contexto seguro y un certificado confiable. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
-4. En el celular, inicia sesión y elige **Nueva evidencia → Usar cámara**. Toma la foto o elige **Subir imagen**. Puedes repetir la foto, rotarla, recortarla y ajustar brillo y contraste. Ejecuta **Leer texto con OCR** y corrige el folio. Introduce un nombre, proyecto, ciclo, caso `TC-002`, variante `P04-A`, y guarda como pendiente o confirmada. Usa el número de ejecución **1** para asociarla con los datos de ejemplo.
+4. En el celular, inicia sesión en la web y elige **Nueva evidencia**. Selecciona el proyecto **POS Retail**, el laboratorio **Regresión POS** y el caso **TC-002**, variante **P04-A**. Puedes crear un caso nuevo en el laboratorio seleccionado. Toma la foto con **Usar cámara** o elige **Subir imagen**. Ejecuta **Leer texto con OCR**, revisa los campos y guarda como pendiente o confirmada. Usa el número de ejecución **1** para asociarla a los datos de ejemplo.
 5. En el computador, inicia sesión con el mismo usuario, busca el folio corregido y selecciona la evidencia. Exporta a Excel y luego a Word. En Word selecciona **Incluir imágenes revisadas**, o marca al menos una zona sensible en cada imagen que quieras incluir con la opción predeterminada. Abre el DOCX sin conexión y verifica la imagen. En Excel, **Abrir evidencia** te lleva a una vista que requiere sesión.
 6. Repite con una foto borrosa o cámara bloqueada. Puedes subir un JPG, PNG o WebP y editar los campos manualmente. La bandeja permite reabrir pendientes y el elemento **Editar desde el original** permite volver a ajustar la foto.
 
@@ -116,6 +116,16 @@ Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members vi
 
 ## Plantillas OCR
 
+Al pulsar **Nueva plantilla**, elige **Tipo 1 · Manual** para configurar zonas, etiquetas o posiciones, **Tipo 2 · Desde texto** para asignar campos desde el OCR o **Tipo 3 · Regex** para extraer valores con una expresión regular por campo.
+
+En el **Tipo 3**, selecciona el campo y asigna un patrón sin barras delimitadoras. Por ejemplo, `^TOTAL[ \t]*\$[ \t]*(?<valor>[\d.]+)` extrae el monto de una línea que empieza con TOTAL. Se usa el grupo `valor`, el primer grupo capturado o, si no hay grupos, la coincidencia completa. Pulsa **Obtener texto con OCR**, ajusta la vista previa si hace falta y usa **Probar mapeo**. En una evidencia, lee el texto, selecciona la plantilla activa y pulsa **Aplicar plantilla**. El Tipo 2 y el Tipo 3 usan la vista previa del texto en la web y en iOS.
+
+En el **Tipo 2**, pulsa **Obtener texto con OCR**, selecciona un valor completo en una línea, elige el campo y pulsa **Asignar selección**. La plantilla usa el texto cercano como referencia para extraer el valor de otros documentos. Si el valor está solo en su línea, usa la etiqueta de la línea anterior. Pulsa **Probar mapeo** para revisar las sugerencias antes de guardar.
+
+Si fecha y hora aparecen en columnas bajo un encabezado como **FECHA HORA**, selecciona cada valor por separado. La plantilla usa la columna correspondiente. Las fechas de dos dígitos se interpretan en el siglo XXI. Una hora con un colon inicial, como `:15:03`, queda marcada para revisión.
+
+En el **Tipo 2** también puedes elegir un campo, escribir **Palabras clave** y pulsar **Asignar palabras clave**. Por ejemplo, asigna `FECHA HORA` a Fecha y Hora, y `TOTAL A PAGAR | TOTAL` a Total. Las alternativas se prueban en orden y el OCR busca el formato del campo junto a la etiqueta o debajo de ella.
+
 1. Como administrador, abre **Plantillas OCR** y elige **Nueva plantilla** o **Editar**. Selecciona **Boleta** o **Nota de crédito**.
 2. Sube una foto de prueba. Usa la rotación y **Recortar y ajustar** para recortar bordes y ajustar brillo y contraste antes de marcar zonas. Al editar una plantilla, la foto guardada reaparece con sus ajustes. Las plantillas guardadas antes de que existiera esta función necesitan que vuelvas a subir la foto una vez.
 3. Configura el método de cada campo con la tabla de abajo. Puedes combinar métodos en una misma plantilla.
@@ -131,6 +141,8 @@ Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members vi
 Por ejemplo, para una boleta puedes buscar el **Folio** con `FOLIO | N° BOLETA` en el **Encabezado**, a la derecha de la etiqueta. Para **Total**, prueba `TOTAL A PAGAR | TOTAL VENTA` y elige la dirección según cómo lo imprima tu POS. Los candidatos ambiguos quedan sin sugerencia y las lecturas de baja confianza se marcan para revisión.
 
 El administrador puede crear, editar, activar y eliminar plantillas. La eliminación pide confirmación, borra la foto de referencia asociada y queda en auditoría. El Editor QA puede consultar y usar las plantillas activas desde las evidencias. La foto de referencia se guarda cifrada.
+
+En **Editar plantilla OCR**, selecciona **Activa** o **Borrador** en el campo **Estado**, junto al tipo de documento, y pulsa **Guardar plantilla**. También puedes usar **Activar** o **Desactivar** desde la lista. Las plantillas activas quedan disponibles en la web y en iOS. **Mejorar contraste para OCR** está activado por defecto. Puedes desactivarlo y repetir la lectura para comparar resultados. Ese ajuste se aplica solo al OCR y deja intacta la imagen guardada.
 
 En una instalación existente con `DB_INIT=0`, aplica la creación de las tablas `qa_ocr_templates` y `qa_ocr_template_images` de `backend/schema.sql` con el usuario de migraciones. Concede al usuario de la aplicación permisos `SELECT`, `INSERT` y `UPDATE` sobre ambas tablas y `DELETE` sobre `qa_ocr_templates`.
 

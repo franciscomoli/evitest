@@ -84,14 +84,24 @@ test('las plantillas conservan su foto y ajustes y solo el administrador puede m
 
   const updatedAdjustments = { ...adjustments, angle: -90 }
   await admin(path, 200, { method: 'PUT', data: upload('template',
-    JSON.stringify({ ...draft, active: true, adjustments: updatedAdjustments }), 'reference') })
+    JSON.stringify({ ...draft, adjustments: updatedAdjustments }), 'reference') })
+  await editor(path, 403, { method: 'PATCH', data: { active: true } })
+  await admin(path, 400, { method: 'PATCH', data: { active: 'true' } })
+  await admin(path, 204, { method: 'PATCH', data: { active: true } })
   assert.ok(await hasTemplate(editor))
+  const availableOnMobile = async () => (await (await viewer('/mobile/ocr-templates')).json()).some(item => item.id === id)
+  assert.ok(await availableOnMobile())
   const reference = await editor(imagePath)
   assert.deepEqual(JSON.parse(reference.headers.get('x-image-adjustments')), updatedAdjustments)
   assert.deepEqual(Buffer.from(await reference.arrayBuffer()), image)
 
   const result = await editor('/ocr', 200, { method: 'POST', data: upload('templateId', id, 'adjusted') })
   assert.equal((await result.json()).fields.originalFolio, '40971')
+  const adaptive = upload('templateId', id, 'adjusted')
+  adaptive.append('mode', 'adaptive')
+  const enhanced = await (await editor('/ocr', 200, { method: 'POST', data: adaptive })).json()
+  assert.equal(enhanced.fields.folio, '20458')
+  assert.equal(enhanced.fields.total, '9.990')
   const shifted = await sharp(image).extract({ left: 0, top: 0, width: 800, height: 400 })
     .extend({ top: 50, bottom: 0, left: 0, right: 0, background: 'white' }).png().toBuffer()
   const shiftedResult = await (await editor('/ocr', 200, {
@@ -118,6 +128,8 @@ test('las plantillas conservan su foto y ajustes y solo el administrador puede m
   await editor('/ocr-templates', 403, { method: 'POST', data: draft })
   await editor(path, 403, { method: 'PUT', data: draft })
   await editor(path, 403, { method: 'DELETE' })
+  await admin(path, 204, { method: 'PATCH', data: { active: false } })
+  assert.equal(await availableOnMobile(), false)
   await admin(path, 204, { method: 'DELETE' })
   await admin(imagePath, 404)
   await editor('/ocr', 404, { method: 'POST', data: upload('templateId', id, 'adjusted') })
@@ -388,6 +400,9 @@ test('los tres roles pueden crear capturas móviles idempotentes para revisión'
   await viewer(path, 400, { method: 'POST', data: capture('inválido') })
   await viewer('/evidences', 403, { method: 'POST', data: capture(randomUUID()) })
   const captureId = randomUUID()
+  await viewer(path, 400, { method: 'POST', data: capture(captureId) })
+  const labPath = await createCaptureLab(fields)
+  await viewer(labPath + '/cases', 403, { method: 'POST', data: { caseId: 'IOS-2', name: 'Sin permisos' } })
   for (const account of [viewer, editor, admin]) {
     const { ids } = await (await account(path, 201, { method: 'POST', data: capture(captureId) })).json()
     assert.equal(ids.length, 2)
@@ -398,11 +413,155 @@ test('los tres roles pueden crear capturas móviles idempotentes para revisión'
       assert.equal(evidence.result, 'Pendiente')
       assert.equal(evidence.status, 'Pendiente')
       assert.equal(evidence.execution, '2')
+      assert.ok(evidence.matrixCaseId)
     }
   }
   const all = await (await viewer('/evidences?' + new URLSearchParams({ project: fields.project }))).json()
   assert.equal(all.total, 6)
   await viewer('/evidences/' + all.items[0].id, 403, { method: 'DELETE' })
+  await editor(labPath, 204, { method: 'DELETE' })
+  assert.equal((await (await viewer(path, 200, { method: 'POST', data: capture(captureId) })).json()).ids.length, 2)
+})
+
+async function createCaptureLab({ project, cycle, caseId }) {
+  const { id } = await (await editor('/functional-labs', 201, { method: 'POST', data: { project, cycle } })).json()
+  const lab = '/functional-labs/' + id
+  await editor(lab + '/cases', 201, { method: 'POST', data: { caseId, name: 'Caso de captura móvil' } })
+  return lab
+}
+
+test('iOS guarda una foto filtrada junto con su original y permite reintentar el envío', async () => {
+  await viewer('/online-count', 403)
+  assert.ok((await (await admin('/online-count')).json()).onlineCount >= 1)
+  const adjusted = await sharp(image).negate().jpeg().toBuffer()
+  const captureId = randomUUID()
+  const fields = { captureId, project: 'Fotos iOS', cycle: 'Filtros', caseId: 'IOS-FOTO', name: 'Foto en negativo', type: 'Boleta' }
+  const labPath = await createCaptureLab(fields)
+  function capture(filename, bytes = adjusted) {
+    const body = upload('data', JSON.stringify(fields), 'images')
+    body.append('adjusted', new Blob([bytes], { type: 'image/jpeg' }), filename)
+    return body
+  }
+  const path = '/mobile/evidences'
+  await viewer(path, 400, { method: 'POST', data: capture('2.jpg') })
+  const { ids } = await (await viewer(path, 201, { method: 'POST', data: capture('1.jpg') })).json()
+  assert.deepEqual((await (await viewer(path, 200, { method: 'POST', data: capture('1.jpg') })).json()).ids, ids)
+  await viewer(path, 409, { method: 'POST', data: capture('1.jpg', image) })
+  const originalResponse = await viewer('/evidences/' + ids[0] + '/image/original')
+  assert.deepEqual(Buffer.from(await originalResponse.arrayBuffer()), image)
+  const filteredResponse = await viewer('/evidences/' + ids[0] + '/image/adjusted')
+  const preview = await sharp(Buffer.from(await filteredResponse.arrayBuffer()))
+    .extract({ left: 0, top: 0, width: 1, height: 1 }).raw().toBuffer()
+  assert.ok(preview.every(channel => channel < 20))
+  await editor(labPath, 204, { method: 'DELETE' })
+})
+
+test('web e iOS comparten el texto OCR y el Tipo 2 usa la vista previa corregida', async () => {
+  const template = { name: 'Desde texto', type: 'Nota de crédito', active: true, regions: [
+    { field: 'total', mode: 'text', before: '', after: '', previous: 'TOTAL A PAGAR:' }
+  ] }
+  const { id } = await (await admin('/ocr-templates', 201, { method: 'POST', data: template })).json()
+  const listed = await (await editor('/ocr-templates')).json()
+  assert.equal(listed.find(row => row.id === id).editorType, 'text')
+  const preview = async (account, path, adaptive) => {
+    const body = new FormData()
+    body.append('adjusted', new Blob([image], { type: 'image/png' }), 'boleta.png')
+    if (adaptive) body.append('mode', 'adaptive')
+    return (await account(path, 200, { method: 'POST', data: body })).json()
+  }
+  const webPreview = await preview(editor, '/ocr', false)
+  const mobilePreview = await preview(viewer, '/mobile/ocr-preview', false)
+  assert.equal(mobilePreview.text, webPreview.text)
+  assert.ok(mobilePreview.text.includes('9.990'))
+  const adaptiveWeb = await preview(editor, '/ocr', true)
+  const adaptiveMobile = await preview(viewer, '/mobile/ocr-preview', true)
+  assert.equal(adaptiveMobile.text, adaptiveWeb.text)
+  const web = await (await editor('/ocr', 200, {
+    method: 'POST', data: upload('templateId', id, 'adjusted')
+  })).json()
+  assert.deepEqual(web.fields, { type: 'Nota de crédito', total: '9.990' })
+  const mobile = await (await viewer('/mobile/ocr', 200, {
+    method: 'POST', data: { templateId: id, text: mobilePreview.text.replace('9.990', '$12.490') }
+  })).json()
+  assert.deepEqual(mobile.fields, { type: 'Nota de crédito', total: '12.490' })
+  await admin('/ocr-templates/' + id, 200, { method: 'PUT', data: { ...template, regions: [
+    { field: 'total', mode: 'text', keywords: ['TOTAL A PAGAR', 'TOTAL'] },
+    { field: 'date', mode: 'text', keywords: ['FECHA HORA'] }
+  ] } })
+  const keywordRead = await (await viewer('/mobile/ocr', 200, {
+    method: 'POST', data: { templateId: id, text: 'FECHA. HORA\n03/12/26 :15:03\nSUB TOTAL $12.000\nTOTAL: $12.490', lines: [], crops: {} }
+  })).json()
+  assert.deepEqual(keywordRead.fields, { type: 'Nota de crédito', date: '2026-12-03', total: '12.490' })
+  await admin('/ocr-templates', 400, { method: 'POST', data: { ...template,
+    regions: [...template.regions, { field: 'folio', mode: 'label', label: 'Folio' }]
+  } })
+  await admin('/ocr-templates/' + id, 204, { method: 'DELETE' })
+})
+
+test('el Tipo 3 valida expresiones y aplica el mismo resultado al texto corregido de web e iOS', async () => {
+  const template = { name: 'Voucher por expresión regular', type: 'Comprobante de pago', active: true, regions: [
+    { field: 'total', mode: 'regex', pattern: String.raw`^TOTAL[ \t]*\$(?<valor>[\d.]+)` },
+    { field: 'date', mode: 'regex', pattern: String.raw`^FECHA[ \t]*(\d{2}/\d{2}/\d{2})` },
+    { field: 'time', mode: 'regex', pattern: String.raw`^HORA[ \t]*(\d{2}:\d{2})` }
+  ] }
+  await admin('/ocr-templates', 400, { method: 'POST', data: { ...template, regions: [
+    { field: 'total', mode: 'regex', pattern: '(' }
+  ] } })
+  const { id } = await (await admin('/ocr-templates', 201, { method: 'POST', data: template })).json()
+  const listed = await (await editor('/ocr-templates')).json()
+  assert.equal(listed.find(row => row.id === id).editorType, 'regex')
+  const text = 'SUBTOTAL $990\nTOTAL $12.490\nFECHA 03/12/26\nHORA 15:03'
+  const expected = { type: 'Comprobante de pago', total: '12.490', date: '2026-12-03', time: '15:03' }
+  for (const [account, path] of [[editor, '/ocr-text'], [viewer, '/mobile/ocr']]) {
+    const result = await (await account(path, 200, { method: 'POST', data: { templateId: id, text } })).json()
+    assert.deepEqual(result.fields, expected)
+  }
+  await editor('/ocr-text', 403, { method: 'POST', data: { draft: template, text } })
+  const draft = await (await admin('/ocr-text', 200, { method: 'POST', data: { draft: template, text } })).json()
+  assert.deepEqual(draft.fields, expected)
+  await admin('/ocr-templates/' + id, 204, { method: 'DELETE' })
+})
+
+test('iOS aplica la plantilla activa al texto detectado y guarda campos distintos por foto', async () => {
+  const active = { name: 'Plantilla lectura iOS', type: 'Boleta', active: true, regions: [
+    { mode: 'label', field: 'folio', label: 'FOLIO' },
+    { mode: 'crop', field: 'store', x: 0, y: 0, w: 0.4, h: 0.2 },
+    { mode: 'position', field: 'total', aliases: ['TOTAL'], direction: 'right', zone: 'any' }
+  ] }
+  const { id } = await (await admin('/ocr-templates', 201, { method: 'POST', data: active })).json()
+  const { id: inactive } = await (await admin('/ocr-templates', 201, {
+    method: 'POST', data: { ...active, name: 'Plantilla sin activar', active: false }
+  })).json()
+  const templates = await (await viewer('/mobile/ocr-templates')).json()
+  assert.ok(templates.some(template => template.id === id))
+  assert.ok(!templates.some(template => template.id === inactive))
+  const reading = { templateId: id, text: 'Folio: 20458\nTOTAL $9.990', crops: { store: 'Tienda QA' }, lines: [[
+    { text: 'TOTAL', x: 200, y: 800, w: 950, h: 290, confidence: 99 },
+    { text: '$9.990', x: 1250, y: 800, w: 820, h: 290, confidence: 98 }
+  ]] }
+  await viewer('/mobile/ocr', 404, { method: 'POST', data: { ...reading, templateId: inactive } })
+  const mapped = await (await viewer('/mobile/ocr', 200, { method: 'POST', data: reading })).json()
+  assert.deepEqual(mapped.fields, { type: 'Boleta', folio: '20458', store: 'Tienda QA', total: '9.990' })
+  const captureId = randomUUID()
+  const metadata = { captureId, project: 'OCR iOS', cycle: 'Plantilla', caseId: 'IOS-MAP', name: 'Evidencia OCR', type: 'Otro' }
+  const labPath = await createCaptureLab(metadata)
+  const documents = [mapped.fields, { type: 'Nota de crédito', folio: '20459' }]
+  const send = async (expected, values) => {
+    const body = upload('data', JSON.stringify({ ...metadata, documents: values }), 'images')
+    body.append('images', new Blob([image], { type: 'image/png' }), 'segunda.png')
+    return viewer('/mobile/evidences', expected, { method: 'POST', data: body })
+  }
+  await send(400, [{ result: 'Aprobado' }, {}])
+  const { ids } = await (await send(201, documents)).json()
+  assert.deepEqual((await (await send(200, documents)).json()).ids, ids)
+  await send(409, [mapped.fields, { folio: '999' }])
+  const first = await (await viewer('/evidences/' + ids[0])).json()
+  const second = await (await viewer('/evidences/' + ids[1])).json()
+  assert.deepEqual([first.folio, first.type, first.total, first.status], ['20458', 'Boleta', '9.990', 'Pendiente'])
+  assert.deepEqual([second.folio, second.type, second.total, second.status], ['20459', 'Nota de crédito', '', 'Pendiente'])
+  await editor(labPath, 204, { method: 'DELETE' })
+  await admin('/ocr-templates/' + id, 204, { method: 'DELETE' })
+  await admin('/ocr-templates/' + inactive, 204, { method: 'DELETE' })
 })
 
 test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada', async () => {

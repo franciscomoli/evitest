@@ -6,7 +6,7 @@ import helmet from 'helmet'
 import multer from 'multer'
 import sanitizeHtml from 'sanitize-html'
 import sharp from 'sharp'
-import { exportImage, labels, makeReport, recognizableImage, recognize, results, scrub, templateFields, types } from './documents.js'
+import { exportImage, isTextTemplate, labels, makeReport, mapMobileRecognition, recognizableImage, recognize, results, scrub, templateFields, types } from './documents.js'
 import { createDatabase } from './database.js'
 import { associateCase, lockProject, refreshExecutionResult, resolveExecution, resolveProject } from './execution-model.js'
 import { migrate, requireMigrations } from './migrate.js'
@@ -246,11 +246,15 @@ app.use((req, res, next) => {
   next()
 })
 app.use(express.json({ limit: '64kb' }))
-const upload = multer({ limits: { fileSize: 14 * 1024 * 1024, files: 2, fields: 1, fieldSize: 36_000 } })
+const uploadLimits = { fileSize: 14 * 1024 * 1024, files: 2, fields: 1, fieldSize: 36_000 }
+const upload = multer({ limits: uploadLimits })
+const ocrUpload = multer({ limits: { ...uploadLimits, files: 1, fields: 2 } }).single('adjusted')
 const pictures = upload.fields([{ name: 'original', maxCount: 1 }, { name: 'adjusted', maxCount: 1 }])
 const maxMatrixImages = 5
 const matrixImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMatrixImages, fields: 1, fieldSize: 36_000 } })
   .array('images', maxMatrixImages)
+const mobileImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMatrixImages * 2, fields: 1, fieldSize: 36_000 } })
+  .fields([{ name: 'images', maxCount: maxMatrixImages }, { name: 'adjusted', maxCount: maxMatrixImages }])
 const htmlReport = multer({ limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, fieldSize: 8_000 } })
   .single('report')
 const throttle = (limit, minutes) => rateLimit({
@@ -322,6 +326,7 @@ const edit = allow('admin', 'editor')
 const admin = allow('admin')
 
 app.get('/api/me', (req, res) => res.json(req.user))
+app.get('/api/online-count', admin, (_req, res) => res.json({ onlineCount: onlineUserCount() }))
 app.post('/api/logout', async (req, res) => {
   await transaction(async db => {
     await db.execute('DELETE FROM qa_sessions WHERE token=?', [req.tokenHash])
@@ -335,7 +340,8 @@ app.post('/api/logout', async (req, res) => {
 function validateTemplate(body) {
   const name = typeof body?.name === 'string' ? scrub(body.name.trim()) : ''
   const { type, regions, active } = body ?? {}
-  if (!name || name.length > 120 || ![types[0], types[2]].includes(type)
+  const allowedTypes = Array.isArray(regions) && regions.every(region => region?.mode === 'regex') ? types : [types[0], types[2]]
+  if (!name || name.length > 120 || !allowedTypes.includes(type)
     || typeof active !== 'boolean' || !Array.isArray(regions) || !regions.length || regions.length > templateFields.length) {
     fail(400, 'Indica un nombre, un tipo y al menos un campo para la plantilla.')
   }
@@ -359,21 +365,97 @@ function validateTemplate(body) {
       if (!label || label.length > 60 || /[\r\n]/.test(label)) fail(400, 'Indica una etiqueta de hasta 60 caracteres.')
       return { field, mode, label }
     }
+    if (mode === 'text') {
+      const { before = '', after = '', previous = '', column, keywords } = region
+      if (keywords !== undefined) {
+        if (!Array.isArray(keywords) || keywords.length < 1 || keywords.length > 5
+          || !keywords.every(keyword => typeof keyword === 'string' && keyword.length <= 60
+            && /\p{L}/u.test(keyword) && !/[\r\n]/.test(keyword) && scrub(keyword) === keyword)) {
+          fail(400, 'Escribe hasta cinco palabras o frases clave de 60 caracteres.')
+        }
+        return { field, mode, keywords: keywords.map(keyword => keyword.trim()) }
+      }
+      if (![before, after, previous].every(anchor => typeof anchor === 'string' && anchor.length <= 120
+        && !/[\r\n]/.test(anchor) && scrub(anchor) === anchor)
+        || ![before, after, previous].some(anchor => /\p{L}/u.test(anchor))
+        || (previous && (before || after))
+        || (column !== undefined && (!previous.trim() || !Number.isInteger(column) || column < 0 || column > 49))) {
+        fail(400, 'Selecciona un valor con una etiqueta o texto de referencia.')
+      }
+      return { field, mode, before: before.trim(), after: after.trim(), previous: previous.trim(),
+        ...(column === undefined ? {} : { column }) }
+    }
+    if (mode === 'regex') {
+      const { pattern } = region
+      if (typeof pattern !== 'string' || !pattern.trim() || pattern.length > 500) {
+        fail(400, 'Escribe una expresión regular de hasta 500 caracteres.')
+      }
+      try { new RegExp(pattern, 'gimu') }
+      catch { fail(400, 'La expresión regular de ' + labels[field] + ' no es válida.') }
+      return { field, mode, pattern }
+    }
     if (mode !== 'crop' || ![x, y, w, h].every(Number.isFinite)
       || x < 0 || y < 0 || w < .005 || h < .005 || x + w > 1.000001 || y + h > 1.000001) {
       fail(400, 'Marca un recuadro válido para cada campo por zona.')
     }
     return { field, mode, x, y, w, h }
   })
+  if (isTextTemplate(clean) && clean.some(region => region.mode !== clean[0].mode)) {
+    fail(400, 'Usa un solo tipo de configuración por plantilla.')
+  }
   return { name, type, regions: clean, active }
 }
 
 const readDatabaseJson = value => typeof value === 'string' ? JSON.parse(value) : value
 
+async function activeTemplate(id) {
+  if (!uuid(id)) fail(400, 'Plantilla inválida.')
+  const [[row]] = await pool.execute('SELECT document_type AS type, regions FROM qa_ocr_templates WHERE id=? AND active=TRUE', [id])
+  if (!row) fail(404, 'Esta plantilla ya no está activa. Puedes usar la lectura general.')
+  return { ...row, regions: readDatabaseJson(row.regions) }
+}
+
+app.get('/api/mobile/ocr-templates', async (_req, res) => {
+  const [rows] = await pool.query(`SELECT id,name,document_type AS type,regions FROM qa_ocr_templates
+    WHERE active=TRUE ORDER BY name,id`)
+  res.json(rows.map(row => ({ ...row, regions: readDatabaseJson(row.regions) })))
+})
+
+async function mapOCRText(req, res) {
+  const { templateId, draft, text, lines = [], crops = {} } = req.body ?? {}
+  const boundedText = (value, size) => typeof value === 'string' && value.length <= size
+  if (!boundedText(text, 48_000) || !Array.isArray(lines) || lines.length > 150
+    || lines.some(line => !Array.isArray(line) || line.length > 50 || line.some(word =>
+      !boundedText(word?.text, 120) || !['x', 'y', 'w', 'h'].every(key => Number.isInteger(word[key]) && word[key] >= 0 && word[key] <= 10_000)
+      || !Number.isInteger(word.confidence) || word.confidence < 0 || word.confidence > 100))
+    || !crops || typeof crops !== 'object' || Array.isArray(crops)
+    || Object.entries(crops).some(([field, value]) => !templateFields.includes(field) || !boundedText(value, 500))) {
+    fail(400, 'Revisa los datos de la lectura OCR.')
+  }
+  if (draft !== undefined && (req.path !== '/api/ocr-text' || req.user.role !== 'admin')) {
+    fail(403, 'Solo un administrador puede probar borradores desde la web.')
+  }
+  const template = draft === undefined ? await activeTemplate(templateId) : validateTemplate(draft)
+  if (req.path === '/api/ocr-text' && !isTextTemplate(template.regions)) {
+    fail(400, 'Selecciona una plantilla que use el texto reconocido.')
+  }
+  const result = await mapMobileRecognition(template, { text, lines, crops })
+  await audit(pool, req.user.id, 'ocr.completed')
+  res.json({ fields: result.fields, readings: result.readings,
+    review: result.readings.filter(item => item.review || item.fallback).map(item => item.field) })
+}
+const textOCRThrottle = throttle(25, 5)
+app.post('/api/mobile/ocr', textOCRThrottle, mapOCRText)
+app.post('/api/ocr-text', edit, textOCRThrottle, mapOCRText)
+
 app.get('/api/ocr-templates', edit, async (req, res) => {
   const [rows] = await pool.query(`SELECT id, name, document_type AS type, regions, active
     FROM qa_ocr_templates ${req.user.role === 'admin' ? '' : 'WHERE active = TRUE'} ORDER BY name, id`)
-  res.json(rows.map(row => ({ ...row, regions: readDatabaseJson(row.regions), active: Boolean(row.active) })))
+  res.json(rows.map(row => {
+    const regions = readDatabaseJson(row.regions)
+    return { ...row, regions, active: Boolean(row.active),
+      editorType: isTextTemplate(regions) ? regions[0].mode : 'manual' }
+  }))
 })
 
 app.get('/api/ocr-templates/:id/image', edit, async (req, res) => {
@@ -436,6 +518,21 @@ async function saveTemplate(req, res) {
 app.post('/api/ocr-templates', admin, upload.single('reference'), saveTemplate)
 app.put('/api/ocr-templates/:id', admin, upload.single('reference'), saveTemplate)
 
+app.patch('/api/ocr-templates/:id', admin, async (req, res) => {
+  const { id } = req.params
+  const { active } = req.body ?? {}
+  if (!uuid(id)) fail(404, 'Plantilla no encontrada.')
+  if (typeof active !== 'boolean') fail(400, 'Indica si la plantilla debe estar activa.')
+  await transaction(async db => {
+    const [[template]] = await db.execute('SELECT active FROM qa_ocr_templates WHERE id=? FOR UPDATE', [id])
+    if (!template) fail(404, 'Plantilla no encontrada.')
+    if (Boolean(template.active) === active) return
+    await db.execute('UPDATE qa_ocr_templates SET active=? WHERE id=?', [active, id])
+    await audit(db, req.user.id, active ? 'ocr.template.activated' : 'ocr.template.deactivated', id)
+  })
+  res.sendStatus(204)
+})
+
 app.delete('/api/ocr-templates/:id', admin, async (req, res) => {
   const { id } = req.params
   if (!uuid(id)) fail(404, 'Plantilla no encontrada.')
@@ -447,30 +544,43 @@ app.delete('/api/ocr-templates/:id', admin, async (req, res) => {
   res.sendStatus(204)
 })
 
-app.post('/api/ocr', edit, throttle(25, 5), upload.single('adjusted'), async (req, res) => {
+const imageOCRThrottle = throttle(25, 5)
+
+async function recognizeUpload(req, template) {
   if (!req.file) fail(400, 'Selecciona una imagen.')
+  const { mode } = req.body
+  if (mode !== undefined && mode !== 'adaptive') fail(400, 'Modo de OCR inválido.')
+  const image = await prepare(req.file.buffer, 88)
+  try {
+    const result = await recognize(image.jpeg, template, mode === 'adaptive')
+    await audit(pool, req.user.id, 'ocr.completed')
+    return result
+  } catch (error) {
+    await audit(pool, req.user.id, 'ocr.failed')
+    if (error.status) throw error
+    fail(503, 'No se pudo leer la imagen. Puedes completar los campos manualmente.')
+  }
+}
+
+app.post('/api/ocr', edit, imageOCRThrottle, ocrUpload, async (req, res) => {
   let template
-  if (req.body.draft !== undefined) {
+  if (req.body?.draft !== undefined) {
     if (req.user.role !== 'admin') fail(403, 'Solo un administrador puede probar borradores.')
     let draft
     try { draft = JSON.parse(req.body.draft) } catch { fail(400, 'Plantilla inválida.') }
     template = validateTemplate(draft)
-  } else if (req.body.templateId) {
-    const id = req.body.templateId
-    if (!uuid(id)) fail(400, 'Plantilla inválida.')
-    const [[row]] = await pool.execute('SELECT document_type AS type, regions FROM qa_ocr_templates WHERE id=? AND active=TRUE', [id])
-    if (!row) fail(404, 'Esta plantilla ya no está activa. Puedes usar la lectura general.')
-    template = { ...row, regions: readDatabaseJson(row.regions) }
+  } else if (req.body?.templateId) {
+    template = await activeTemplate(req.body.templateId)
   }
-  const image = await prepare(req.file.buffer, 88)
-  try {
-    const result = await recognize(image.jpeg, template)
-    await audit(pool, req.user.id, 'ocr.completed')
-    res.json(result)
-  } catch {
-    await audit(pool, req.user.id, 'ocr.failed')
-    fail(503, 'No se pudo leer la imagen. Puedes completar los campos manualmente.')
-  }
+  res.json(await recognizeUpload(req, template))
+})
+
+app.post('/api/mobile/ocr-preview', imageOCRThrottle, ocrUpload, async (req, res) => {
+  if (req.body?.draft !== undefined) fail(400, 'Selecciona una plantilla activa.')
+  const template = req.body?.templateId ? await activeTemplate(req.body.templateId) : undefined
+  const result = await recognizeUpload(req, template)
+  res.json({ text: result.text, fields: result.fields,
+    review: result.readings?.filter(item => item.review || item.fallback).map(item => item.field) ?? [] })
 })
 
 app.get('/api/dashboard', async (req, res) => {
@@ -774,21 +884,23 @@ app.delete('/api/functional-labs/:id/cases/:case', edit, async (req, res) => {
   res.status(204).end()
 })
 
-async function prepareBatch(files) {
+async function prepareBatch(files, adjustments = new Map()) {
   if (!files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
   const images = []
-  for (const { buffer } of files) {
+  for (const [index, { buffer }] of files.entries()) {
     const image = await prepare(buffer)
+    const adjusted = adjustments.get(index)
+    if (adjusted) image.jpeg = (await prepare(adjusted)).jpeg
     images.push({ id: randomUUID(), buffer, ...image })
   }
   return images
 }
 
-async function insertBatch(db, userId, item, images, matrixCaseId) {
+async function insertBatch(db, userId, item, images, matrixCaseId, documents = []) {
   for (const [index, image] of images.entries()) {
     const suffix = images.length > 1 ? ' (' + (index + 1) + '/' + images.length + ')' : ''
     const name = item.name.slice(0, 120 - suffix.length) + suffix
-    await insertEvidence(db, image.id, userId, { ...item, name }, image.buffer, image.jpeg, image.mime, matrixCaseId)
+    await insertEvidence(db, image.id, userId, { ...item, ...documents[index], name }, image.buffer, image.jpeg, image.mime, matrixCaseId)
     await audit(db, userId, 'evidence.create', image.id)
   }
   await notify(db, userId, 'Imágenes guardadas: ' + images.length + ' · ' + item.status)
@@ -811,16 +923,35 @@ app.post('/api/functional-labs/:id/cases/:case/evidences', edit, matrixImages, a
   res.status(201).json({ ids: images.map(image => image.id) })
 })
 
-app.post('/api/mobile/evidences', matrixImages, async (req, res) => {
+app.post('/api/mobile/evidences', mobileImages, async (req, res) => {
   const body = readEvidenceData(req)
   const captureId = body?.captureId
   if (typeof captureId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(captureId)) {
     fail(400, 'Identificador de captura inválido.')
   }
   const item = normalize({ ...body, result: 'Pendiente', status: 'Pendiente', masks: [] })
-  if (!req.files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
-  const fingerprint = hash(JSON.stringify([item, req.files.map(file => hash(file.buffer)),
-    ...(body.matrixCaseId ? [body.matrixCaseId] : [])]))
+  const files = req.files?.images
+  if (!files?.length) fail(400, 'Selecciona las imágenes de evidencia.')
+  const documentKeys = ['type', ...templateFields]
+  const inputDocuments = body.documents ?? []
+  if (!Array.isArray(inputDocuments) || (inputDocuments.length && inputDocuments.length !== files.length)
+    || inputDocuments.some(document => !document || typeof document !== 'object' || Array.isArray(document)
+      || Object.keys(document).some(key => !documentKeys.includes(key)))) fail(400, 'Revisa los datos de cada documento.')
+  const documents = inputDocuments.map(document => {
+    const validated = normalize({ ...item, ...document })
+    return Object.fromEntries(documentKeys.filter(key => Object.hasOwn(document, key)).map(key => [key, validated[key]]))
+  })
+  const adjustments = new Map()
+  for (const { buffer, originalname } of req.files.adjusted ?? []) {
+    const match = /^([1-5])\.jpg$/.exec(originalname)
+    const index = match ? Number(match[1]) - 1 : -1
+    if (index < 0 || index >= files.length || adjustments.has(index)) fail(400, 'La foto ajustada no corresponde a una imagen original.')
+    adjustments.set(index, buffer)
+  }
+  const fingerprint = hash(JSON.stringify([item, files.map(file => hash(file.buffer)),
+    ...(body.matrixCaseId ? [body.matrixCaseId] : []),
+    ...(adjustments.size ? [files.map((_, index) => adjustments.has(index) ? hash(adjustments.get(index)) : null)] : []),
+    ...(documents.some(document => Object.keys(document).length) ? [{ documents }] : [])]))
   const userId = req.user.id
   const [[existing]] = await pool.execute('SELECT fingerprint,evidence_ids FROM qa_mobile_captures WHERE user_id=? AND capture_id=?',
     [userId, captureId])
@@ -829,7 +960,7 @@ app.post('/api/mobile/evidences', matrixImages, async (req, res) => {
     res.json({ ids: readDatabaseJson(existing.evidence_ids) })
     return
   }
-  const images = await prepareBatch(req.files)
+  const images = await prepareBatch(files, adjustments)
   const saved = await transaction(async db => {
     await db.execute(`INSERT INTO qa_mobile_captures (user_id,capture_id,fingerprint) VALUES (?,?,?)
       ON DUPLICATE KEY UPDATE fingerprint=fingerprint`, [userId, captureId, fingerprint])
@@ -837,7 +968,15 @@ app.post('/api/mobile/evidences', matrixImages, async (req, res) => {
       WHERE user_id=? AND capture_id=? FOR UPDATE`, [userId, captureId])
     if (receipt.fingerprint !== fingerprint) fail(409, 'La captura ya se registró con datos distintos.')
     if (receipt.evidence_ids) return { ids: readDatabaseJson(receipt.evidence_ids), created: false }
-    const ids = await insertBatch(db, userId, item, images, body.matrixCaseId)
+    let matrixCaseId = body.matrixCaseId
+    if (matrixCaseId == null) {
+      const [[matrixCase]] = await db.execute(`SELECT c.id FROM qa_functional_labs l
+        JOIN qa_functional_cases c ON c.lab_id=l.id WHERE l.project=? AND l.cycle=? AND c.case_id=? AND c.variant=?`,
+      [item.project, item.cycle, item.caseId, item.variant])
+      if (!matrixCase) fail(400, 'Selecciona un proyecto, laboratorio y caso existentes en la matriz.')
+      matrixCaseId = matrixCase.id
+    }
+    const ids = await insertBatch(db, userId, item, images, matrixCaseId, documents)
     await db.execute('UPDATE qa_mobile_captures SET evidence_ids=? WHERE user_id=? AND capture_id=?',
       [JSON.stringify(ids), userId, captureId])
     return { ids, created: true }

@@ -109,22 +109,57 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   assert.deepEqual(selectedImages, [true, 2])
   await click('#matrix-image-form button[value=Pendiente]')
   await until(() => evaluate('return document.querySelector("[data-case-evidence]")?.textContent === "Ver 2"'), 'Las dos imágenes no aparecieron en el caso')
+  await click('[data-case-evidence]')
+  await heading('Evidencias')
+  await shown('#back-to-lab')
+  await click('#matrix-evidence')
+  await shown('#evidence-form')
+  assert.deepEqual(await evaluate(`const form = document.querySelector('#evidence-form');
+    return ['project', 'cycle', 'caseId', 'variant'].map(name => {
+      const input = form.elements[name];
+      return [input.value, input.readOnly];
+    });`), [['Proyecto del navegador', true], ['Laboratorio del navegador', true], ['TC-009', true], ['', true]])
+  await click('#close-dialog')
+  await click('#back-to-lab')
+  await heading('Laboratorio del navegador')
+  await shown('[data-case-evidence]')
   await click('[data-case-upload]')
   await shown('#evidence-form')
+  assert.equal(await evaluate('return document.querySelector("#modal [data-ocr-adaptive]").checked'), true)
   assert.equal(await evaluate('return document.querySelector("#evidence-form [name=caseId]").value'), 'TC-009')
   assert.equal(await evaluate('return document.querySelector("#evidence-form [name=project]").readOnly'), true)
   await click('#close-dialog')
   await click('[data-view=evidences]')
   await shown('#matrix-evidence')
+  assert.equal(await visible('#back-to-lab'), false)
   await click('#matrix-evidence')
   await shown('#matrix-choices')
-  await evaluate(`const select = document.querySelector('[name=lab]');
+  await evaluate(`const project = document.querySelector('[name=projectId]');
+    project.value = Array.from(project.options).find(option => option.textContent === 'Proyecto del navegador').value;
+    project.dispatchEvent(new Event('change'));
+    const select = document.querySelector('[name=lab]');
     select.value = Array.from(select.options).find(option => option.textContent.includes('Laboratorio del navegador')).value;
     select.dispatchEvent(new Event('change'));`)
   await shown('[data-pick-case]')
   await click('[data-pick-case]')
   await shown('#evidence-form')
   assert.equal(await evaluate('return document.querySelector("#evidence-form [name=cycle]").value'), 'Laboratorio del navegador')
+  await click('#close-dialog')
+  await click('#matrix-evidence')
+  await shown('#matrix-choices')
+  await evaluate(`const project = document.querySelector('[name=projectId]');
+    project.value = [...project.options].find(option => option.textContent === 'Proyecto del navegador').value;
+    project.dispatchEvent(new Event('change'));
+    const lab = document.querySelector('[name=lab]');
+    lab.value = [...lab.options].find(option => option.textContent === 'Laboratorio del navegador').value;
+    lab.dispatchEvent(new Event('change'));`)
+  await shown('#matrix-create-case')
+  await click('#matrix-create-case')
+  await type('#case-form [name=caseId]', 'TC-DESDE-EVIDENCIA')
+  await type('#case-form [name=name]', 'Caso creado desde Evidencias')
+  await click('#case-form button.primary')
+  await shown('#evidence-form')
+  assert.equal(await evaluate('return document.querySelector("#evidence-form [name=caseId]").value'), 'TC-DESDE-EVIDENCIA')
   await click('#close-dialog')
   await click('[data-view=reports]')
   await shown('#project-report')
@@ -177,7 +212,8 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#close-dialog')
   await click('[data-case-delete]')
   await click('#confirm-delete')
-  await until(() => evaluate('return !document.querySelector("[data-case-delete]")'), 'El caso sigue en la matriz')
+  await until(() => evaluate(`return ![...document.querySelectorAll('main tbody tr')]
+    .some(row => row.querySelector('[data-label="Caso"]')?.textContent.includes('TC-009'));`), 'El caso eliminado sigue en la matriz')
   await shown('#back-labs')
   await click('#back-labs')
   await shown('[data-edit-lab]')
@@ -217,7 +253,7 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await webdriver(session + '/cookie', 'DELETE')
 })
 
-test('el navegador muestra acciones por rol y permite crear usuarios desde el formulario', async () => {
+test('el administrador cambia el estado de una plantilla desde el editor y gestiona usuarios', async () => {
   const email = role => role + '-' + randomUUID() + '@evitest.test'
   const editor = email('editor')
   const viewer = email('lector')
@@ -233,15 +269,30 @@ test('el navegador muestra acciones por rol y permite crear usuarios desde el fo
   await click('[data-view=templates]')
   await heading('Plantillas OCR')
   await click('#new-template')
+  await click('#template-kind-manual')
   await type('#template-form [name=name]', 'Plantilla de navegador')
   await click('#template-form [name=mode] option[value=position]')
   await type('#template-form [name=aliases]', 'FOLIO | N° BOLETA')
   await click('#template-form [name=direction] option[value=right]')
   await click('#template-form [name=zone] option[value=top]')
   await click('#add-position')
-  await click('#template-form [name=active]')
   await click('#template-form button[type=submit]')
-  await shown('[data-delete-template]')
+  await shown('[data-toggle-template][data-active=false]')
+  await click('[data-toggle-template][data-active=false]')
+  await shown('[data-toggle-template][data-active=true]')
+  const stateSelector = '#template-form select[name=active]'
+  await click('[data-template]')
+  await shown(stateSelector)
+  assert.equal(await evaluate('return document.querySelector(arguments[0]).value', stateSelector), 'true')
+  await click(stateSelector + ' option[value=false]')
+  await click('#template-form button[type=submit]')
+  await shown('[data-toggle-template][data-active=false]')
+  await click('[data-template]')
+  await shown(stateSelector)
+  assert.equal(await evaluate('return document.querySelector(arguments[0]).value', stateSelector), 'false')
+  await click(stateSelector + ' option[value=true]')
+  await click('#template-form button[type=submit]')
+  await shown('[data-toggle-template][data-active=true]')
 
   await click('#logout')
   await login(editor, password)
@@ -254,6 +305,7 @@ test('el navegador muestra acciones por rol y permite crear usuarios desde el fo
   assert.equal(await visible('[data-delete-template]'), false)
   await click('[data-template]')
   await shown('#template-preview, #template-empty')
+  assert.equal(await visible(stateSelector), false)
   assert.equal(await visible('#template-form button[type=submit]'), false)
   await click('#close-dialog')
   await click('#logout')
@@ -262,4 +314,103 @@ test('el navegador muestra acciones por rol y permite crear usuarios desde el fo
   assert.equal(await visible('[data-view=users]'), false)
   assert.equal(await visible('[data-view=audit]'), false)
   await shown('[data-view=evidences]')
+})
+
+test('la plantilla tipo 2 asigna un valor seleccionado y reconoce un monto nuevo al reabrirla', async () => {
+  await webdriver(session + '/cookie', 'DELETE')
+  await webdriver(session + '/url', 'POST', { url: origin })
+  await login('admin@evitest.test', 'EvitestDemo2026!')
+  await click('[data-view=templates]')
+  await shown('#new-template')
+  await click('#new-template')
+  await shown('#template-kind-manual')
+  await click('#template-kind-text')
+  await type('#text-template-form [name=name]', 'Boleta desde texto · navegador')
+
+  async function sample(amount) {
+    await evaluate(`const canvas = document.createElement('canvas');
+      canvas.width = 850; canvas.height = 380;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff'; context.fillRect(0, 0, 850, 380);
+      context.fillStyle = '#000'; context.font = '48px sans-serif';
+      context.fillText('BOLETA', 42, 75);
+      context.fillText('TOTAL A PAGAR $' + arguments[0], 42, 180);
+      const png = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), byte => byte.charCodeAt(0));
+      const input = document.querySelector('#text-template-image');
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([png], 'boleta.png', { type: 'image/png' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));`, amount)
+    await until(() => evaluate('return document.querySelector("#text-template-preview").hidden === false'), 'No se abrió la imagen de referencia')
+  }
+
+  await sample('9.990')
+  await click('#text-template-read')
+  await shown('#text-template-recognized')
+  assert.equal(await evaluate(`const source = document.querySelector('#text-template-recognized');
+    const match = source.value.match(/\\$?9\\.990/);
+    if (!match) return false;
+    source.focus();
+    source.setSelectionRange(match.index, match.index + match[0].length);
+    return true;`), true)
+  await click('#text-template-mapping [name=field] option[value=total]')
+  await click('#text-template-assign')
+  await click('#text-template-test')
+  await until(() => evaluate('return document.querySelector("#text-template-results tbody")?.textContent.includes("9.990")'),
+    'La plantilla no interpretó el monto de ejemplo')
+  await click('#text-template-form button[type=submit]')
+  await until(() => evaluate('return !document.querySelector("#modal").open && Array.from(document.querySelectorAll("main tbody tr")).some(row => row.textContent.includes("Boleta desde texto · navegador") && row.textContent.includes("Tipo 2"))'),
+    'La plantilla tipo 2 no apareció en la lista')
+  const editorId = await evaluate(`return Array.from(document.querySelectorAll("main tbody tr")).find(row =>
+    row.textContent.includes("Boleta desde texto · navegador")).querySelector("[data-template]").dataset.template;`)
+  await click('[data-template="' + editorId + '"]')
+  await shown('#text-template-preview')
+  await sample('12.490')
+  await until(() => evaluate('return !document.querySelector("#text-template-test").disabled'), 'El editor no permite probar el mapeo')
+  await click('#text-template-test')
+  await until(() => evaluate('return document.querySelector("#text-template-results tbody")?.textContent.includes("12.490")'),
+    'La plantilla no reconoció el monto nuevo')
+  const recognizedRow = 'FECHA HORA LOCAL CA: TRX ID\n03/12/26 :15:03 1501:03 007040'
+  for (const [field, value, column] of [['date', '03/12/26', 1], ['time', '15:03', 2]]) {
+    await click('#text-template-mapping [name=field] option[value=' + field + ']')
+    await evaluate(`const source = document.querySelector('#text-template-recognized');
+      source.value = arguments[0];
+      const start = source.value.indexOf(arguments[1]);
+      source.setSelectionRange(start, start + arguments[1].length);`, recognizedRow, value)
+    await click('#text-template-assign')
+    assert.ok(await evaluate(`const row = document.querySelector('[data-remove-text-field="' + arguments[0] + '"]')?.parentElement;
+      return row?.textContent.includes('columna ' + arguments[1]);`, field, column))
+  }
+  await click('#text-template-form button[type=submit]')
+  await until(() => evaluate('return !document.querySelector("#modal").open'), 'No se guardaron las columnas de fecha y hora')
+  await shown('[data-template="' + editorId + '"]')
+  await click('[data-template="' + editorId + '"]')
+  await shown('[data-remove-text-field=date]')
+  await shown('[data-remove-text-field=time]')
+  await click('#text-template-mapping [name=field] option[value=total]')
+  await type('#text-template-form [name=keywords]', 'TOTAL A PAGAR | TOTAL')
+  await click('#text-template-keywords')
+  assert.ok(await evaluate('return document.querySelector("[data-remove-text-field=total]").parentElement.textContent.includes("TOTAL A PAGAR | TOTAL")'))
+  await click('#close-dialog')
+
+  await click('#new-template')
+  await click('#template-kind-regex')
+  assert.equal(await evaluate('return document.querySelector("#modal [data-ocr-adaptive]").checked'), true)
+  await type('#text-template-form [name=name]', 'Monto Regex · navegador')
+  await sample('9.990')
+  await click('#text-template-read')
+  await shown('#text-template-recognized')
+  await evaluate(`const source = document.querySelector('#text-template-recognized');
+    source.value = 'TOTAL A PAGAR $12.490';
+    source.dispatchEvent(new Event('input'));`)
+  await click('#text-template-mapping [name=field] option[value=total]')
+  await type('#text-template-form [name=pattern]', String.raw`^TOTAL A PAGAR[ \t]+\$(?<valor>[0-9.]+)`)
+  await click('#text-template-regex')
+  await click('#text-template-test')
+  await until(() => evaluate('return document.querySelector("#text-template-results tbody")?.textContent.includes("12.490")'),
+    'La plantilla Regex no usó la vista previa corregida')
+  await click('#text-template-form button[type=submit]')
+  await until(() => evaluate(`return !document.querySelector('#modal').open
+    && [...document.querySelectorAll('main tbody tr')].some(row => row.textContent.includes('Monto Regex · navegador')
+      && row.textContent.includes('Tipo 3'));`), 'La plantilla Regex no quedó guardada como Tipo 3')
 })

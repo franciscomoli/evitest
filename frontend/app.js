@@ -13,7 +13,7 @@ const groups = { caseId: 'Caso de prueba', type: 'Tipo de documento', date: 'Fec
 const fields = {
   name: 'Nombre de la evidencia', type: 'Tipo de documento', folio: 'Folio', date: 'Fecha del documento',
   time: 'Hora', total: 'Total', store: 'Tienda', terminal: 'Caja o terminal', payment: 'Medio de pago',
-  originalFolio: 'Folio de venta original', project: 'Proyecto', cycle: 'Ciclo', caseId: 'ID de caso',
+  originalFolio: 'Folio de venta original', project: 'Proyecto', cycle: 'Laboratorio', caseId: 'ID de caso',
   variant: 'Variante', execution: 'Ejecución', result: 'Resultado', environment: 'Ambiente',
   testUser: 'Usuario de prueba', observations: 'Observaciones', memberid: 'Member ID'
 }
@@ -46,6 +46,7 @@ let reportFilters = {}
 let dashboardFilters = {}
 let dashboardPage = 1
 let activeLab = ''
+let evidenceMatrixContext
 let selected = new Set()
 let pendingEditor
 let cleanup
@@ -126,6 +127,7 @@ function showLogin() {
   selected.clear()
   filters = {}
   reportFilters = {}
+  evidenceMatrixContext = undefined
   page = 1
   $('#workspace').hidden = true
   $('#login').hidden = false
@@ -154,7 +156,10 @@ $('#logout').onclick = act(async () => {
   if (location.search) history.replaceState(null, '', '/')
   showLogin()
 })
-for (const button of $$('[data-view]')) button.onclick = () => load(button.dataset.view)
+for (const button of $$('[data-view]')) button.onclick = () => {
+  if (button.dataset.view === 'evidences') evidenceMatrixContext = undefined
+  return load(button.dataset.view)
+}
 
 function closeDialog() {
   cleanup?.()
@@ -219,6 +224,7 @@ async function load(view = current) {
   }
   const revision = ++loadRevision
   current = view
+  if (view !== 'evidences') evidenceMatrixContext = undefined
   $('#breadcrumb').textContent = views[view]
   for (const button of $$('[data-view]')) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page')
@@ -310,7 +316,8 @@ function testRecordDialog(section, categories) {
   }, $('#test-record-error'))
 }
 
-function showExecution({ project, cycle, caseId, variant, execution, executionId, matrixCaseId }) {
+function showExecution({ project, cycle, caseId, variant, execution, executionId, matrixCaseId }, matrixContext) {
+  evidenceMatrixContext = matrixContext
   filters = { project, cycle, caseId, variant, ...(execution ? { execution } : {}),
     ...(variant === '' ? { noVariant: '1' } : {}), ...(executionId ? { executionId } : { matrixCaseId }) }
   selected.clear()
@@ -346,7 +353,7 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evide
     + '<p class="helper">Casos totales suma los registros de Evidencias y los casos creados en las matrices. Las fechas filtran las evidencias.</p></section>'
     + '<dl class="dashboard-stats">' + stats.map(([label, value]) => '<div class="panel"><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>'
     + '<section class="panel"><h2>Ejecuciones</h2>'
-    + table(['Caso', 'Proyecto / ciclo', 'Ejecución', 'Fecha', 'Resultado', 'Revisión', 'Evidencias'], rows, 'No hay ejecuciones para estos filtros.')
+    + table(['Caso', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión', 'Evidencias'], rows, 'No hay ejecuciones para estos filtros.')
     + (pages > 1 ? '<div class="actions pagination"><button id="dashboard-prev"' + (shownPage === 1 ? ' disabled' : '')
       + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + '</span><button id="dashboard-next"'
       + (shownPage >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
@@ -476,7 +483,7 @@ function renderLab(lab) {
   for (const button of $$('[data-case-view]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseView])
   for (const button of $$('[data-case-evidence]')) button.onclick = () => {
     const item = lab.cases[button.dataset.caseEvidence]
-    return showExecution({ ...lab, ...item, matrixCaseId: item.id })
+    return showExecution({ ...lab, ...item, matrixCaseId: item.id }, { lab, item })
   }
   if (!canEdit()) return
   const path = '/functional-labs/' + lab.id
@@ -538,36 +545,51 @@ function matrixImageDialog(lab, item) {
 }
 
 async function chooseMatrixCase() {
+  const revision = loadRevision
   const labs = await api('/functional-labs')
+  if (revision !== loadRevision) return
   if (!labs.length) {
     toast('Crea un laboratorio y agrega un caso en Pruebas funcionales.')
     return load('functional')
   }
-  const choices = Object.fromEntries(labs.map(lab => [lab.id, lab.project + ' / ' + lab.cycle]))
+  const projects = Object.fromEntries(labs.map(lab => [lab.projectId, lab.project]))
   openDialog('Elegir caso de la matriz', '<div class="dialog-body stack">'
-    + control('lab', '', { '': 'Selecciona un laboratorio', ...choices }, { label: 'Laboratorio' })
+    + control('projectId', '', { '': 'Selecciona un proyecto', ...projects }, { label: 'Proyecto' })
+    + control('lab', '', { '': 'Selecciona un laboratorio' }, { label: 'Laboratorio' })
     + '<div id="matrix-choices" class="stack"></div></div>', true)
+  const project = $('[name=projectId]', dialog)
   const select = $('[name=lab]', dialog)
   const target = $('#matrix-choices')
-  select.onchange = act(async () => {
+  let selection = 0
+  select.disabled = true
+  project.onchange = () => {
+    selection++
+    select.replaceChildren(new Option('Selecciona un laboratorio', ''),
+      ...labs.filter(lab => lab.projectId === project.value).map(lab => new Option(lab.cycle, lab.id)))
+    select.disabled = !project.value
+    target.replaceChildren()
+  }
+  select.onchange = async () => {
     const id = select.value
+    const request = ++selection
     target.replaceChildren()
     if (!id) return
     target.textContent = 'Cargando casos…'
     let lab
     try { lab = await api('/functional-labs/' + id) } catch (error) {
-      if (select.isConnected && select.value === id) target.textContent = error.message
+      if (select.isConnected && request === selection) target.textContent = error.message
       return
     }
-    if (!select.isConnected || select.value !== id) return
-    target.innerHTML = lab.cases.length ? lab.cases.map((item, index) => '<button data-pick-case="' + index + '">'
+    if (!select.isConnected || request !== selection) return
+    target.innerHTML = (lab.cases.length ? lab.cases.map((item, index) => '<button data-pick-case="' + index + '">'
       + escape([item.caseId, item.variant, item.name].filter(Boolean).join(' · ')) + '</button>').join('')
-      : '<p>El laboratorio aún no tiene casos.</p>'
+      : '<p>El laboratorio aún no tiene casos.</p>') + '<button id="matrix-create-case">Crear caso en este laboratorio</button>'
     for (const button of $$('[data-pick-case]', target)) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.pickCase])
-  })
+    $('#matrix-create-case', target).onclick = () => caseDialog(lab, undefined, item => attachMatrixEvidence(lab, item))
+  }
 }
 
-function caseDialog(lab, item) {
+function caseDialog(lab, item, onCreate) {
   if (!canEdit()) {
     openDialog(item.name, '<div class="dialog-body"><h3>Pasos</h3><p class="case-text">' + escape(item.steps || '—')
       + '</p><h3>Resultado esperado</h3><p class="case-text">' + escape(item.expected || '—') + '</p>'
@@ -588,14 +610,20 @@ function caseDialog(lab, item) {
     form.elements.variant.readOnly = true
   }
   bind(form, async () => {
-    await api('/functional-labs/' + lab.id + '/cases' + (item ? '/' + item.id : ''),
-      { method: item ? 'PUT' : 'POST', data: data(form) })
+    const values = data(form)
+    const saved = await api('/functional-labs/' + lab.id + '/cases' + (item ? '/' + item.id : ''),
+      { method: item ? 'PUT' : 'POST', data: values })
     closeDialog()
+    if (onCreate) return onCreate({ ...values, id: saved.id })
     await load('functional')
   }, $('#case-error'))
 }
 
 function renderEvidence({ items, total }) {
+  const matrixContext = evidenceMatrixContext
+  const captureHint = matrixContext
+    ? [matrixContext.lab.project, matrixContext.lab.cycle, matrixContext.item.caseId, matrixContext.item.variant].filter(Boolean).join(' / ')
+    : 'Elige un proyecto, un laboratorio y un caso para registrar la evidencia.'
   const advanced = ['project', 'cycle', 'caseId', 'variant', 'execution'].map(name =>
     control(name, filters[name], undefined, { placeholder: name === 'caseId' ? 'TC-002' : '' })).join('')
     + '<label class="template-active"><input type="checkbox" name="noVariant" value="1"'
@@ -610,14 +638,21 @@ function renderEvidence({ items, total }) {
     + '<td data-label="Folio">' + escape(item.folio || '—') + '</td><td data-label="Caso"><strong>' + escape(item.caseId) + '</strong><small>' + escape([item.variant, item.project].filter(Boolean).join(' · ')) + '</small></td>'
     + '<td data-label="Fecha">' + escape(item.date || '—') + '</td><td data-label="Resultado">' + pill(item.result) + '</td><td data-label="Revisión">' + pill(item.status) + '</td></tr>')
   const advancedOpen = Object.entries(filters).some(([key, value]) => key !== 'q' && value)
-  main.innerHTML = heading('Evidencias', 'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.')
-    + (canEdit() ? '<section class="hero"><span class="hero-mark">' + icon('camera') + '</span><div><h2>Registrar evidencia</h2><p>Toma una foto o sube un archivo para asociarlo a una ejecución de prueba.</p></div><div class="actions"><button id="matrix-evidence">Elegir caso de la matriz</button><button id="new" class="primary">' + icon('plus') + 'Nueva evidencia</button></div></section>' : '')
+  main.innerHTML = heading('Evidencias', 'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.',
+    matrixContext ? '<button id="back-to-lab">Volver al laboratorio</button>' : '')
+    + (canEdit() ? '<section class="hero"><span class="hero-mark">' + icon('camera') + '</span><div><h2>Registrar evidencia</h2><p>'
+      + escape(captureHint) + '</p></div><div class="actions"><button id="matrix-evidence" class="primary">'
+      + icon('plus') + 'Nueva evidencia</button></div></section>' : '')
     + '<section class="panel"><form id="filters"><div class="toolbar"><label class="grow">Buscar evidencia<input name="q" value="' + escape(filters.q) + '" placeholder="Folio, nombre, caso o variante"></label><button type="submit">Buscar</button><button type="button" id="clear-filters">Limpiar</button></div>'
     + '<details' + (advancedOpen ? ' open' : '') + '><summary>' + 'Filtros avanzados</summary><div class="grid filters">' + advanced + '</div></details></form></section>'
     + '<section class="panel evidence-panel"><div class="heading"><div><h2>Bandeja de evidencias</h2><p>' + total + ' ' + (total === 1 ? 'evidencia' : 'evidencias') + '</p></div>'
     + (canEdit() ? '<button id="export" type="button">' + icon('export') + '<span>Exportar</span></button>' : '') + '</div>'
     + table([canEdit() && items.length ? '<input type="checkbox" id="select-all" aria-label="Seleccionar esta página">' : '', 'Evidencia', 'Folio', 'Caso de prueba', 'Fecha', 'Resultado', 'Revisión'], rows, 'No se encontraron evidencias.')
     + (total > 24 ? '<div class="pagination"><button id="prev"' + (page === 1 ? ' disabled' : '') + '>Anterior</button><span>Página ' + page + ' de ' + Math.ceil(total / 24) + '</span><button id="next"' + (page * 24 >= total ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
+  if ($('#back-to-lab')) $('#back-to-lab').onclick = () => {
+    activeLab = matrixContext.lab.id
+    return load('functional')
+  }
   const form = $('#filters')
   bind(form, () => {
     const values = data(form)
@@ -636,8 +671,8 @@ function renderEvidence({ items, total }) {
   if ($('#next')) $('#next').onclick = () => { page++; load() }
   for (const button of $$('[data-open]')) button.onclick = act(() => openEvidence(button.dataset.open))
   if (!canEdit()) return
-  $('#new').onclick = () => editor()
-  $('#matrix-evidence').onclick = act(chooseMatrixCase)
+  $('#matrix-evidence').onclick = matrixContext
+    ? () => attachMatrixEvidence(matrixContext.lab, matrixContext.item) : act(chooseMatrixCase)
   $('#export').onclick = () => exportDialog()
   const boxes = $$('[data-select]')
   function countSelection() {
@@ -867,25 +902,49 @@ const canvasJPEG = target => new Promise((resolve, reject) => target.toBlob(blob
   if (blob) resolve(blob)
   else reject(new Error('No se pudo preparar la imagen.'))
 }, 'image/jpeg', .91))
+const adaptiveOcrControl = '<label class="template-active"><input type="checkbox" data-ocr-adaptive checked> Mejorar contraste para OCR</label>'
+const templateKinds = { manual: 'Tipo 1 · Manual', text: 'Tipo 2 · Desde texto', regex: 'Tipo 3 · Regex' }
 
 function renderTemplates(templates) {
   const editable = admin()
   main.innerHTML = heading('Plantillas OCR', editable ? 'Define los campos de tus boletas y notas de crédito.'
     : 'Consulta las plantillas disponibles para el OCR de evidencias.',
     editable ? '<button class="primary" id="new-template">' + icon('plus') + 'Nueva plantilla</button>' : '')
-    + '<section class="panel">' + table(['Nombre', 'Documento', 'Estado', ''], templates.map(item =>
+    + '<section class="panel">' + table(['Nombre', 'Documento', 'Tipo de plantilla', 'Estado', ''], templates.map(item =>
       '<tr><td class="cell-nowrap">' + escape(item.name) + '</td><td>' + escape(item.type) + '</td><td>'
+      + escape(templateKinds[item.editorType] ?? templateKinds.manual) + '</td><td>'
       + (item.active ? '<span class="pill ok">Activa</span>' : pill('Borrador')) + '</td><td><div class="actions">'
       + '<button data-template="' + escape(item.id) + '">' + (editable ? 'Editar' : 'Ver plantilla') + '</button>'
-      + (editable ? '<button class="danger" data-delete-template="' + escape(item.id) + '">Eliminar</button>' : '')
+      + (editable ? '<button data-toggle-template="' + escape(item.id) + '" data-active="' + item.active + '">'
+        + (item.active ? 'Desactivar' : 'Activar') + '</button>'
+        + '<button class="danger" data-delete-template="' + escape(item.id) + '">Eliminar</button>' : '')
       + '</div></td></tr>'), editable ? 'Aún no hay plantillas.' : 'Aún no hay plantillas activas.') + '</section>'
-  if (editable) $('#new-template').onclick = () => openTemplate()
+  if (editable) $('#new-template').onclick = () => {
+    openDialog('Nueva plantilla OCR', '<div class="dialog-body stack">'
+      + '<button id="template-kind-manual">' + templateKinds.manual + '</button>'
+      + '<button id="template-kind-text">' + templateKinds.text + '</button>'
+      + '<button id="template-kind-regex">' + templateKinds.regex + '</button></div>')
+    $('#template-kind-manual').onclick = () => openTemplate()
+    $('#template-kind-text').onclick = () => openTextTemplate()
+    $('#template-kind-regex').onclick = () => openTextTemplate(undefined, 'regex')
+  }
   $$('[data-template]', main).forEach(button => {
-    button.onclick = () => openTemplate(templates.find(item => item.id === button.dataset.template))
+    button.onclick = () => {
+      const item = templates.find(item => item.id === button.dataset.template)
+      if (item.editorType === 'text' || item.editorType === 'regex') openTextTemplate(item, item.editorType)
+      else openTemplate(item)
+    }
   })
   $$('[data-delete-template]', main).forEach(button => {
     button.onclick = () => confirmDelete('/ocr-templates/' + button.dataset.deleteTemplate, 'Eliminar plantilla OCR')
   })
+  for (const button of $$('[data-toggle-template]', main)) {
+    button.onclick = act(async () => {
+      const active = button.dataset.active !== 'true'
+      await api('/ocr-templates/' + button.dataset.toggleTemplate, { method: 'PATCH', data: { active } })
+      if (current === 'templates') await load()
+    })
+  }
 }
 
 async function decodeImage(blob) {
@@ -951,6 +1010,8 @@ function openTemplate(item) {
     + (editable ? '<div class="grid">'
     + control('name', item?.name, undefined, { label: 'Nombre de la plantilla', required: true })
     + control('type', item?.type ?? types[0], [types[0], types[2]])
+    + control('active', String(Boolean(item?.active)), { false: 'Borrador', true: 'Activa' }, { label: 'Estado' })
+    + '<p class="helper">' + templateKinds.manual + '</p>'
     + '</div>' : '<p>' + escape(item.type) + '</p>')
     + '<div class="dialog-body editor"><section class="stack">'
     + (editable ? '<label>Imagen de prueba<input type="file" id="template-image" accept="image/jpeg,image/png,image/webp"></label>' : '')
@@ -973,8 +1034,7 @@ function openTemplate(item) {
       : '<h3>Campos configurados</h3><ul>' + Array.from(regions.values(), region =>
         '<li>' + escape(fields[region.field]) + ' · ' + escape(region.aliases?.join(' | ') || region.label || 'Recuadro') + '</li>').join('') + '</ul>')
     + '</section></div>'
-    + (editable ? '<label class="template-active"><input type="checkbox" name="active"' + (item?.active ? ' checked' : '')
-    + '> Disponible en el OCR de evidencias</label>'
+    + (editable ? adaptiveOcrControl
     + '<div class="actions"><button type="button" id="test-template">Probar OCR</button>'
     + '<button type="submit" class="primary">Guardar plantilla</button></div>'
     + '<div id="template-results" class="stack" aria-live="polite"></div><p id="template-error" class="error-text" role="alert"></p>' : '<div id="template-results" hidden></div>') + '</form>')
@@ -1176,7 +1236,8 @@ function openTemplate(item) {
   canvas.onpointercancel = () => { start = undefined; paint() }
 
   function values() {
-    return { name: form.elements.name.value, type: form.elements.type.value, active: form.elements.active.checked, regions: [...regions.values()] }
+    return { name: form.elements.name.value, type: form.elements.type.value,
+      active: form.elements.active.value === 'true', regions: [...regions.values()] }
   }
   $('#test-template').onclick = act(async () => {
     if (!form.reportValidity()) return
@@ -1185,6 +1246,7 @@ function openTemplate(item) {
     const draft = values()
     const payload = new FormData()
     payload.append('draft', JSON.stringify(draft))
+    if ($('[data-ocr-adaptive]', form).checked) payload.append('mode', 'adaptive')
     payload.append('adjusted', await canvasJPEG(source), 'prueba.jpg')
     if (!form.isConnected || version !== revision) return
     output.textContent = 'Leyendo imagen…'
@@ -1234,6 +1296,274 @@ function openTemplate(item) {
   if (item) restoreReference()
 }
 
+function openTextTemplate(item, kind = 'text') {
+  const editable = admin()
+  const regex = kind === 'regex'
+  const regions = new Map((item?.regions ?? []).map(region => [region.field, region]))
+  const fieldOptions = Object.fromEntries(ocrFields.map(field => [field, fields[field]]))
+  openDialog((item ? 'Plantilla OCR · ' : 'Nueva plantilla OCR · ') + templateKinds[kind],
+    '<form id="text-template-form" class="dialog-body stack">'
+    + (editable ? '<div class="grid">'
+      + control('name', item?.name, undefined, { label: 'Nombre de la plantilla', required: true })
+      + control('type', item?.type ?? types[0], regex ? types : [types[0], types[2]])
+      + control('active', String(Boolean(item?.active)), { false: 'Borrador', true: 'Activa' }, { label: 'Estado' })
+      + '</div><label>Imagen de prueba<input id="text-template-image" type="file" accept="image/jpeg,image/png,image/webp"></label>'
+      : '<p>' + escape(item.name) + ' · ' + escape(item.type) + '</p>')
+    + '<div class="preview"><p id="text-template-image-hint">Sube una imagen de prueba.</p>'
+    + '<canvas id="text-template-preview" aria-label="Imagen de prueba" hidden></canvas></div>'
+    + (editable ? adaptiveOcrControl + '<button id="text-template-read" type="button" disabled>Obtener texto con OCR</button>'
+      + '<label id="text-template-source" hidden>Texto reconocido<textarea id="text-template-recognized" rows="8"'
+      + (regex ? '' : ' readonly') + '></textarea></label>'
+      + '<div id="text-template-mapping" class="actions">' + control('field', 'folio', fieldOptions, { label: 'Campo' })
+      + (regex ? '' : '<button id="text-template-assign" type="button" hidden>Asignar selección</button>') + '</div>'
+      + (regex ? '<div class="actions">'
+        + control('pattern', '', undefined, { label: 'Expresión regular', maxLength: 500,
+          placeholder: String.raw`^TOTAL[ \t]*\$?[ \t]*([\d.,]+)` })
+        + '<button id="text-template-regex" type="button">Asignar expresión regular</button></div>'
+        + '<p class="helper">Escribe el patrón sin barras delimitadoras. Para extraer solo el valor, usa un grupo entre paréntesis o un grupo llamado <code>valor</code>.</p>'
+        : '<div class="actions">'
+      + control('keywords', '', undefined, { label: 'Palabras clave', placeholder: 'Ej. TOTAL A PAGAR | TOTAL', maxLength: 310 })
+      + '<button id="text-template-keywords" type="button">Asignar palabras clave</button></div>'
+      + '<p class="helper">Escribe hasta cinco alternativas separadas por |, en orden de preferencia.</p>'
+      + '<p id="text-template-selection-help" class="helper" hidden>Selecciona un valor del texto y elige su campo. Se guarda el texto que lo rodea para encontrar el valor en otros documentos.</p>') : '')
+    + '<h3>Campos configurados</h3><div id="text-template-fields" class="stack"></div>'
+    + (editable ? '<div class="actions"><button id="text-template-test" type="button" disabled>Probar mapeo</button>'
+      + '<button type="submit" class="primary">Guardar plantilla</button></div>'
+      + '<div id="text-template-results" aria-live="polite"></div><p id="text-template-error" class="error-text" role="alert"></p>' : '')
+    + '</form>')
+  const form = $('#text-template-form')
+  const canvas = $('#text-template-preview')
+  const hint = $('#text-template-image-hint')
+  const recognized = $('#text-template-recognized')
+  const output = $('#text-template-results')
+  const errorText = $('#text-template-error')
+  let reference
+  let selectedFile
+  let version = 0
+  let mappingRevision = 0
+  let loading = false
+
+  function renderFields() {
+    $('#text-template-fields').innerHTML = Array.from(regions.values(), region =>
+      '<div class="actions"><strong>' + escape(fields[region.field]) + '</strong><span>'
+      + escape(region.pattern ?? (region.keywords ? 'Palabras clave · ' + region.keywords.join(' | ') : region.previous ? 'Debajo de «' + region.previous + '»'
+        + (region.column === undefined ? '' : ' · columna ' + (region.column + 1)) : [region.before, region.after].filter(Boolean).join(' … ')))
+      + '</span>' + (editable ? '<button type="button" data-remove-text-field="' + escape(region.field) + '">Quitar</button>' : '') + '</div>'
+    ).join('') || '<p class="helper">Aún no hay campos asignados.</p>'
+    for (const button of $$('[data-remove-text-field]', form)) button.onclick = () => {
+      regions.delete(button.dataset.removeTextField)
+      mappingRevision++
+      output.replaceChildren()
+      renderFields()
+      syncRuleInput()
+    }
+    if (editable) {
+      $('#text-template-read').disabled = loading || !reference
+      $('#text-template-test').disabled = loading || !reference || !regions.size || (regex && !recognized.value.trim())
+    }
+  }
+  renderFields()
+
+  async function showImage(blob, request) {
+    const image = await decodeImage(blob)
+    if (request !== version || !form.isConnected) return
+    drawAdjustedImage(image, canvas, 0, [])
+    reference = blob
+    hint.hidden = true
+    canvas.hidden = false
+    renderFields()
+  }
+  if (item) {
+    const request = ++version
+    fetch('/api/ocr-templates/' + item.id + '/image').then(async response => {
+      if (response.ok) await showImage(await response.blob(), request)
+      else if (request === version && form.isConnected) hint.textContent = 'Esta plantilla no tiene una imagen de referencia disponible.'
+    }).catch(() => {
+      if (request === version && form.isConnected) hint.textContent = 'No se pudo abrir la imagen de prueba.'
+    })
+  }
+  if (!editable) return
+
+  function displayText(text) {
+    recognized.value = text
+    for (const id of ['text-template-source', 'text-template-assign', 'text-template-selection-help']) {
+      const control = $('#' + id)
+      if (control) control.hidden = !text
+    }
+    renderFields()
+  }
+  $('#text-template-image').onchange = async event => {
+    const file = event.currentTarget.files[0]
+    if (!file) return
+    if (file.size > 14 * 1024 * 1024) {
+      errorText.textContent = 'Selecciona una imagen de hasta 14 MB.'
+      return
+    }
+    const request = ++version
+    loading = true
+    renderFields()
+    output.replaceChildren()
+    errorText.textContent = ''
+    displayText('')
+    try {
+      await showImage(file, request)
+      if (request === version && form.isConnected) selectedFile = file
+    } catch {
+      if (request === version && form.isConnected) errorText.textContent = 'No se pudo abrir la imagen de prueba.'
+    } finally {
+      if (request === version && form.isConnected) {
+        loading = false
+        renderFields()
+      }
+    }
+  }
+  const values = () => ({
+    name: form.elements.name.value, type: form.elements.type.value,
+    active: form.elements.active.value === 'true', regions: [...regions.values()]
+  })
+  let reading = false
+  async function readOCR(testMapping) {
+    if (!reference || reading || loading || (testMapping && !form.reportValidity())) return
+    reading = true
+    const request = version
+    const revision = mappingRevision
+    const mapPreview = regex && testMapping
+    const text = recognized.value
+    output.textContent = mapPreview ? 'Aplicando expresiones regulares…' : 'Leyendo imagen…'
+    errorText.textContent = ''
+    try {
+      let result
+      if (mapPreview) {
+        result = await api('/ocr-text', { method: 'POST', data: { draft: values(), text } })
+      } else {
+        const payload = new FormData()
+        if (testMapping) payload.append('draft', JSON.stringify(values()))
+        if ($('[data-ocr-adaptive]', form).checked) payload.append('mode', 'adaptive')
+        payload.append('adjusted', await canvasJPEG(canvas), 'prueba.jpg')
+        if (request !== version || (testMapping && revision !== mappingRevision) || !form.isConnected) return
+        result = await api('/ocr', { method: 'POST', data: payload })
+      }
+      if (request !== version || (testMapping && revision !== mappingRevision) || !form.isConnected) return
+      if (!mapPreview) displayText(result.text)
+      output.innerHTML = testMapping ? table(['Campo', 'Valor sugerido'], result.readings.map(reading =>
+        '<tr><td>' + escape(fields[reading.field]) + '</td><td>' + escape(reading.value || 'Sin lectura')
+        + (reading.value && reading.review ? '<small>Revisar</small>' : '') + '</td></tr>'), 'Sin resultados.')
+        : result.text ? '' : '<p>No se detectó texto en la imagen.</p>'
+    } catch (error) {
+      if (request === version && form.isConnected) {
+        output.replaceChildren()
+        errorText.textContent = error.message
+      }
+    } finally {
+      reading = false
+      if (form.isConnected) renderFields()
+    }
+  }
+  $('#text-template-read').onclick = act(() => readOCR(false))
+  $('#text-template-test').onclick = act(() => readOCR(true))
+  const fieldControl = form.elements.field
+  const ruleInput = form.elements[regex ? 'pattern' : 'keywords']
+  function syncRuleInput() {
+    const rule = regions.get(fieldControl.value)
+    ruleInput.value = (regex ? rule?.pattern : rule?.keywords?.join(' | ')) ?? ''
+  }
+  fieldControl.onchange = syncRuleInput
+  syncRuleInput()
+  function setTextRule(rule) {
+    const field = fieldControl.value
+    regions.set(field, { field, mode: kind, ...rule })
+    mappingRevision++
+    output.replaceChildren()
+    renderFields()
+    syncRuleInput()
+  }
+  if (regex) {
+    recognized.oninput = () => { mappingRevision++; output.replaceChildren(); renderFields() }
+    $('#text-template-regex').onclick = () => {
+      const pattern = ruleInput.value
+      try {
+        if (!pattern.trim()) throw new Error()
+        new RegExp(pattern, 'imu')
+      } catch {
+        errorText.textContent = 'Escribe una expresión regular válida.'
+        return
+      }
+      errorText.textContent = ''
+      setTextRule({ pattern })
+    }
+  } else {
+    $('#text-template-keywords').onclick = () => {
+      const keywords = ruleInput.value.split('|').map(value => value.trim()).filter(Boolean)
+      if (!keywords.length || keywords.length > 5 || keywords.some(value => value.length > 60 || !/\p{L}/u.test(value))) {
+        errorText.textContent = 'Escribe hasta cinco palabras o frases clave de 60 caracteres.'
+        return
+      }
+      errorText.textContent = ''
+      setTextRule({ keywords })
+    }
+    $('#text-template-assign').onclick = () => {
+      errorText.textContent = ''
+      const text = recognized.value
+      const selection = text.slice(recognized.selectionStart, recognized.selectionEnd)
+      const start = recognized.selectionStart + selection.length - selection.trimStart().length
+      const end = recognized.selectionEnd - (selection.length - selection.trimEnd().length)
+      const selected = selection.trim()
+      if (!selected || /[\r\n]/.test(selected)) {
+        errorText.textContent = 'Selecciona un solo valor en una línea del texto.'
+        return
+      }
+      const left = text.slice(0, start).split('\n')
+      const before = left.pop().trim()
+      const after = text.slice(end).split('\n', 1)[0].trim()
+      const header = left.reverse().find(line => line.trim())?.trim() ?? ''
+      const underHeader = ![before, after].some(anchor => /\p{L}/u.test(anchor)) && /\p{L}/u.test(header)
+      let rule
+      if (underHeader && (before || after)) {
+        const prefixInToken = text.slice(0, start).match(/[^\s]*$/)[0]
+        const suffixInToken = text.slice(end).match(/^[^\s]*/)[0]
+        if (/\s/.test(selected) || !/^[:$]*$/.test(prefixInToken) || suffixInToken) {
+          errorText.textContent = 'Selecciona el valor completo de una sola columna.'
+          return
+        }
+        const preceding = prefixInToken ? before.slice(0, -prefixInToken.length).trimEnd() : before
+        const column = preceding ? preceding.split(/\s+/).length : 0
+        if (column >= 50 || header.length > 120) {
+          errorText.textContent = 'La línea o su encabezado supera el tamaño admitido.'
+          return
+        }
+        rule = { previous: header, column }
+      } else {
+        const previous = before || after ? '' : header
+        if (![before, after, previous].some(anchor => /\p{L}/u.test(anchor))
+          || [before, after, previous].some(anchor => anchor.length > 120)) {
+          errorText.textContent = 'El valor necesita texto de referencia en la misma línea o una etiqueta en la línea anterior.'
+          return
+        }
+        rule = { before, after, previous }
+      }
+      setTextRule(rule)
+    }
+  }
+  bind(form, async () => {
+    if (loading) throw new Error('Espera a que termine de cargar la imagen.')
+    const template = values()
+    if (!template.regions.length) throw new Error('Asigna al menos un campo antes de guardar.')
+    let data = template
+    if (selectedFile) {
+      data = new FormData()
+      data.append('template', JSON.stringify({ ...template, adjustments: {
+        top: 0, bottom: 0, left: 0, right: 0, brightness: 0, contrast: 0, angle: 0
+      } }))
+      data.append('reference', selectedFile)
+    }
+    await api('/ocr-templates' + (item ? '/' + item.id : ''), { method: item ? 'PUT' : 'POST', data })
+    if (!form.isConnected) return
+    closeDialog()
+    toast('Plantilla guardada.')
+    await load('templates')
+  }, errorText)
+}
+
 function editor(item, matrixCase) {
   const editable = canEdit()
   const initial = item || {
@@ -1251,8 +1581,11 @@ function editor(item, matrixCase) {
       + '</div><div id="image-tools" class="stack" hidden>' + imageAdjustmentControls()
       + '<div class="actions"><button id="mask" aria-pressed="false">Marcar zona sensible</button><button id="undo-mask" hidden>Deshacer zona</button></div>'
       + '<p id="mask-help" class="helper" hidden>Arrastra sobre la imagen para cubrir una zona en Word. El original queda disponible dentro de la aplicación.</p>'
-      + control('ocrTemplate', '', { '': 'Lectura general' }, { label: 'Plantilla OCR' })
-      + '<button id="ocr">Leer texto con OCR</button><details id="ocr-detail" hidden><summary>Texto reconocido</summary><pre id="ocr-text"></pre></details></div>')
+      + adaptiveOcrControl + '<button id="ocr">Leer texto con OCR</button>'
+      + '<label id="ocr-detail" hidden>Texto reconocido<textarea id="ocr-text" rows="8"></textarea></label>'
+      + '<div id="ocr-template-actions" class="actions" hidden>'
+      + control('ocrTemplate', '', { '': 'Selecciona una plantilla' }, { label: 'Plantilla OCR' })
+      + '<button id="apply-ocr-template" disabled>Aplicar plantilla</button></div></div>')
     + '<p class="helper" role="status" id="image-status"></p></section><form id="evidence-form"><fieldset class="grid"'
     + (!editable ? ' disabled' : '') + '>'
     + '<h3 class="full">Datos del documento</h3>'
@@ -1264,7 +1597,7 @@ function editor(item, matrixCase) {
     + entry('project', { required: true, placeholder: 'POS Retail' }) + entry('cycle', { required: true, placeholder: 'Regresión POS' })
     + entry('caseId', { required: true, placeholder: 'TC-002' }) + entry('variant', { placeholder: 'P04-A' })
     + entry('execution', { placeholder: '1' }) + entry('result', undefined, results)
-    + '<p class="helper full">Usa el mismo proyecto, ciclo, caso, variante y número de ejecución para asociar varias evidencias.</p>'
+    + '<p class="helper full">Usa el mismo proyecto, laboratorio, caso, variante y número de ejecución para asociar varias evidencias.</p>'
     + entry('environment', { placeholder: 'QA' }) + entry('testUser')
     + entry('observations', { type: 'textarea', full: true })
     + '</fieldset>'
@@ -1289,6 +1622,7 @@ function editor(item, matrixCase) {
   let changed = false
   let sourceRevision = 0
   let frameRevision = 0
+  let ocrFrame
   let masks = (item?.masks || []).map(mask => ({ ...mask }))
   let maskMode = false
   let pointerStart
@@ -1322,6 +1656,11 @@ function editor(item, matrixCase) {
   function draw() {
     if (!source) return
     frameRevision++
+    if (editable) {
+      ocrFrame = undefined
+      $('#ocr-detail').hidden = true
+      $('#ocr-template-actions').hidden = true
+    }
     drawAdjustedImage(source, clean, angle, adjustments)
     canvas.width = clean.width
     canvas.height = clean.height
@@ -1366,12 +1705,24 @@ function editor(item, matrixCase) {
 
   if (!editable) return
   const templateSelect = $('[name="ocrTemplate"]', dialog)
+  const templateApply = $('#apply-ocr-template')
+  const ocrText = $('#ocr-text')
+  const ocrRead = $('#ocr')
+  const adaptiveControl = $('[data-ocr-adaptive]', dialog)
+  const templates = new Map()
+  templateSelect.onchange = () => { templateApply.disabled = !templateSelect.value }
+  adaptiveControl.onchange = () => {
+    ocrFrame = undefined
+    $('#ocr-detail').hidden = true
+    $('#ocr-template-actions').hidden = true
+  }
   const suggested = new Map()
   form.addEventListener('input', event => suggested.delete(event.target.name))
   api('/ocr-templates').then(items => {
     if (!live) return
     for (const template of items.filter(template => template.active)) {
-      templateSelect.add(new Option(template.name + ' · ' + template.type, template.id))
+      templates.set(template.id, template)
+      templateSelect.add(new Option(template.name + ' · ' + (templateKinds[template.editorType] ?? templateKinds.manual), template.id))
     }
   }).catch(() => {
     if (live) status.textContent = 'No se pudieron cargar las plantillas. Puedes usar la lectura general.'
@@ -1471,52 +1822,82 @@ function editor(item, matrixCase) {
   }
   canvas.onpointercancel = () => { pointerStart = undefined; showMasks() }
 
-  $('#ocr').onclick = act(async () => {
+  async function runEvidenceOCR(template) {
     if (!source) return
     const frame = frameRevision
     const before = data(form)
-    const payload = new FormData()
-    const templateId = templateSelect.value
-    if (templateId) payload.append('templateId', templateId)
-    payload.append('adjusted', await canvasJPEG(clean), 'ocr.jpg')
-    if (!live) return
-    status.textContent = 'Leyendo imagen…'
+    const adaptive = adaptiveControl.checked
+    const usesPreview = template && ['text', 'regex'].includes(template.editorType)
+    const text = ocrText.value
+    if (template && ocrFrame !== frame) return
+    if (usesPreview && !text.trim()) {
+      status.textContent = 'Revisa o completa el texto reconocido antes de aplicar la plantilla.'
+      return
+    }
+    ocrRead.disabled = true
+    templateApply.disabled = true
+    templateSelect.disabled = true
+    adaptiveControl.disabled = true
+    ocrText.readOnly = true
+    status.textContent = template ? 'Aplicando plantilla…' : 'Leyendo imagen…'
     try {
-      const result = await api('/ocr', { method: 'POST', data: payload })
-      if (!live) return
-      if (frame !== frameRevision || templateId !== templateSelect.value) {
-        status.textContent = 'La imagen o la plantilla cambió durante la lectura. Vuelve a ejecutar el OCR.'
-        return
+      let result
+      if (usesPreview) {
+        result = await api('/ocr-text', { method: 'POST', data: { templateId: template.id, text } })
+      } else {
+        const payload = new FormData()
+        if (template) payload.append('templateId', template.id)
+        if (adaptive) payload.append('mode', 'adaptive')
+        payload.append('adjusted', await canvasJPEG(clean), 'ocr.jpg')
+        if (!live || frame !== frameRevision) return
+        result = await api('/ocr', { method: 'POST', data: payload })
       }
+      if (!live || frame !== frameRevision) return
+      if (!template) {
+        ocrFrame = frame
+        ocrText.value = result.text
+        $('#ocr-detail').hidden = false
+        $('#ocr-template-actions').hidden = false
+      }
+      const changedReadings = []
       for (const [name, value] of Object.entries(result.fields)) {
         const field = form.elements[name]
         if (!field || before[name] !== field.value) continue
         const wasSuggested = suggested.get(name) === field.value
         if (!wasSuggested && field.value && (name !== 'type' || field.value !== 'Otro')) continue
+        if (adaptive && !value && !template) continue
+        if (wasSuggested && field.value && value && value !== field.value) changedReadings.push(fields[name])
         if (value || wasSuggested) {
           field.value = value
           if (field.value && field.value === value) suggested.set(name, value)
           else suggested.delete(name)
         }
       }
-      $('#ocr-text').textContent = result.text
-      $('#ocr-detail').hidden = !result.text
       const missing = result.readings?.filter(reading => !reading.value).map(reading => fields[reading.field]) ?? []
       const fallback = result.readings?.filter(reading => reading.fallback).map(reading => fields[reading.field]) ?? []
       const review = result.readings?.filter(reading => reading.review).map(reading => fields[reading.field]) ?? []
       const notices = []
-      if (review.length) notices.push('Revisa los valores de baja confianza: ' + review.join(', ') + '.')
+      if (changedReadings.length) notices.push('La lectura cambió estos valores: ' + changedReadings.join(', ') + '.')
+      if (review.length) notices.push('Revisa estos valores: ' + review.join(', ') + '.')
       if (missing.length) notices.push('Sin lectura en la plantilla: ' + missing.join(', ') + '.')
       if (fallback.length) notices.push('Revisa los valores sugeridos por la lectura general: ' + fallback.join(', ') + '.')
-      if (notices.length) {
-        status.textContent = notices.join(' ')
-        return
-      }
-      status.textContent = result.text || result.readings?.some(reading => reading.value) ? 'Revisa los datos sugeridos antes de confirmar.' : 'No se detectó texto legible. Ingresa los datos manualmente.'
+      status.textContent = notices.join(' ') || (result.text || result.readings?.some(reading => reading.value)
+        ? 'Revisa los datos sugeridos antes de confirmar.' : 'No se detectó texto legible. Ingresa los datos manualmente.')
     } catch (error) {
-      if (live) status.textContent = error.message + ' La imagen sigue disponible.'
+      if (live && frame === frameRevision) status.textContent = error.message + ' La imagen sigue disponible.'
+    } finally {
+      ocrRead.disabled = false
+      templateApply.disabled = !templateSelect.value
+      templateSelect.disabled = false
+      adaptiveControl.disabled = false
+      ocrText.readOnly = false
     }
-  })
+  }
+  ocrRead.onclick = () => runEvidenceOCR()
+  templateApply.onclick = () => {
+    const template = templates.get(templateSelect.value)
+    if (template) return runEvidenceOCR(template)
+  }
 
   if (initial.matrixCaseId) {
     for (const name of ['project', 'cycle', 'caseId', 'variant']) form.elements[name].readOnly = true

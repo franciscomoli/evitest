@@ -173,6 +173,12 @@ private struct CaptureView: View {
     @State private var showCamera = false
     @State private var showCases: Bool
     @State private var confirmDiscard = false
+    @State private var editingPhoto: PhotoSelection?
+    @State private var capturedPhoto: PhotoSelection?
+
+    private struct PhotoSelection: Identifiable {
+        let id: Int
+    }
 
     private var locked: Bool { model.draft.submitted || model.busy || importing }
     private let types = ["Boleta", "Comprobante de pago", "Nota de crédito", "Otro"]
@@ -198,19 +204,17 @@ private struct CaptureView: View {
             }
             Section {
                 Button { showCases = true } label: {
-                    actionLabel("Elegir caso de la matriz", icon: "list.bullet.rectangle")
+                    actionLabel(model.draft.metadata.matrixCaseId == nil ? "Elegir proyecto, laboratorio y caso" : "Cambiar caso",
+                                icon: "list.bullet.rectangle")
                 }
                 .listRowBackground(EviTheme.soft)
-                Group {
-                    TextField("Proyecto", text: $model.draft.metadata.project)
-                    TextField("Ciclo o laboratorio", text: $model.draft.metadata.cycle)
-                    TextField("ID del caso", text: $model.draft.metadata.caseId)
-                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    TextField("Variante (opcional)", text: $model.draft.metadata.variant)
-                }
-                .disabled(model.draft.metadata.matrixCaseId != nil)
-                if model.draft.metadata.matrixCaseId != nil {
-                    Button("Editar campos manualmente") { model.draft.metadata.matrixCaseId = nil }
+                if model.draft.metadata.matrixCaseId != nil || model.draft.submitted {
+                    LabeledContent("Proyecto", value: model.draft.metadata.project)
+                    LabeledContent("Laboratorio", value: model.draft.metadata.cycle)
+                    LabeledContent("Caso", value: model.draft.metadata.caseId)
+                    if !model.draft.metadata.variant.isEmpty {
+                        LabeledContent("Variante", value: model.draft.metadata.variant)
+                    }
                 }
                 TextField("Número de ejecución", text: $model.draft.metadata.execution)
             } header: {
@@ -239,12 +243,25 @@ private struct CaptureView: View {
                 }
                 ForEach(Array(model.draft.images.enumerated()), id: \.offset) { entry in
                     HStack {
-                        if let image = UIImage(data: entry.element) {
-                            Image(uiImage: image).resizable().scaledToFill().frame(width: 58, height: 48)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .accessibilityHidden(true)
+                        Button {
+                            editingPhoto = PhotoSelection(id: entry.offset)
+                        } label: {
+                            HStack {
+                                if let image = UIImage(data: model.draft.adjustments?[entry.offset]?.image ?? entry.element) {
+                                    Image(uiImage: image).resizable().scaledToFill().frame(width: 58, height: 48)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .accessibilityHidden(true)
+                                }
+                                VStack(alignment: .leading) {
+                                    Text("Foto \(entry.offset + 1)")
+                                    Text(model.draft.adjustments?[entry.offset]?.filter.rawValue ?? "Ajustar foto")
+                                        .font(.caption)
+                                        .foregroundStyle(EviTheme.muted)
+                                }
+                            }
                         }
-                        Text("Foto \(entry.offset + 1)")
+                        .buttonStyle(.borderless)
+                        .disabled(locked)
                         Spacer()
                         Button(role: .destructive) { model.remove(entry.offset) } label: {
                             Image(systemName: "trash")
@@ -277,7 +294,7 @@ private struct CaptureView: View {
                 )
             }
             .buttonStyle(EviPrimaryButton())
-            .disabled(model.busy || importing || model.draft.images.isEmpty || !model.draft.metadata.isReady)
+            .disabled(model.busy || importing || !model.draft.canSend)
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
             .background(.white)
@@ -305,17 +322,36 @@ private struct CaptureView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showCamera) {
+        .fullScreenCover(isPresented: $showCamera, onDismiss: {
+            editingPhoto = capturedPhoto
+            capturedPhoto = nil
+        }) {
             CameraCapture { image in
+                if let image, let jpeg = captureJPEG(image) {
+                    let index = model.draft.images.count
+                    model.add(jpeg)
+                    if model.draft.images.indices.contains(index) { capturedPhoto = PhotoSelection(id: index) }
+                } else if image != nil {
+                    model.message = "No se pudo preparar la foto."
+                }
                 showCamera = false
-                if let image, let jpeg = captureJPEG(image) { model.add(jpeg) }
-                else if image != nil { model.message = "No se pudo preparar la foto." }
             }
             .ignoresSafeArea()
         }
+        .sheet(item: $editingPhoto) { photo in
+            if let api = model.api, model.draft.images.indices.contains(photo.id) {
+                let templateId = model.draft.ocrTemplates?[photo.id] ?? model.defaultOCRTemplateId ?? model.draft.lastOCRTemplateId
+                CapturePhotoEditor(api: api, source: model.draft.images[photo.id], stored: model.draft.adjustments?[photo.id],
+                                  document: model.draft.documents?[photo.id] ?? [:], savedTemplateId: templateId,
+                                  defaultTemplateId: Binding(get: { model.defaultOCRTemplateId },
+                                                             set: { model.setDefaultOCRTemplate($0) })) { adjustment, document, templateId in
+                    model.adjustPhoto(photo.id, to: adjustment, document: document, templateId: templateId)
+                }
+            }
+        }
         .sheet(isPresented: $showCases) {
             if let api = model.api {
-                MatrixPicker(api: api) { lab, item in
+                MatrixPicker(api: api, canCreate: ["admin", "editor"].contains(model.account?.role ?? "")) { lab, item in
                     model.choose(item, in: lab)
                     showCases = false
                 }
@@ -353,11 +389,24 @@ private struct CaptureView: View {
 
 private struct MatrixPicker: View {
     let api: CaptureAPI
+    let canCreate: Bool
     let select: (CaptureLab, CaptureCase) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var labs: [CaptureLab] = []
     @State private var error: String?
     @State private var loading = true
+
+    private struct Project: Identifiable {
+        let id: String
+        let name: String
+        let labs: [CaptureLab]
+    }
+
+    private var projects: [Project] {
+        Dictionary(grouping: labs) { $0.projectId ?? $0.project }
+            .compactMap { id, labs in labs.first.map { Project(id: id, name: $0.project, labs: labs) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     var body: some View {
         NavigationStack {
@@ -365,20 +414,23 @@ private struct MatrixPicker: View {
                 if loading { ProgressView() }
                 if let error { Text(error) }
                 if !loading && labs.isEmpty && error == nil { Text("No hay laboratorios registrados.") }
-                ForEach(labs) { lab in
+                ForEach(projects) { project in
                     NavigationLink {
-                        MatrixCases(api: api, lab: lab) { select(lab, $0) }
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(lab.cycle)
-                            Text(lab.project).font(.subheadline).foregroundStyle(.secondary)
+                        List(project.labs) { lab in
+                            NavigationLink(lab.cycle) {
+                                MatrixCases(api: api, lab: lab, canCreate: canCreate) { select(lab, $0) }
+                            }
                         }
+                        .navigationTitle("Laboratorios")
+                        .toolbar { Button("Cerrar") { dismiss() } }
+                    } label: {
+                        Text(project.name)
                     }
                 }
             }
             .scrollContentBackground(.hidden)
             .background(EviTheme.background)
-            .navigationTitle("Laboratorios")
+            .navigationTitle("Proyectos")
             .toolbar { Button("Cerrar") { dismiss() } }
             .task {
                 do { labs = try await api.labs() }
@@ -392,6 +444,7 @@ private struct MatrixPicker: View {
 private struct MatrixCases: View {
     let api: CaptureAPI
     let lab: CaptureLab
+    let canCreate: Bool
     let select: (CaptureCase) -> Void
     @State private var cases: [CaptureCase] = []
     @State private var error: String?
@@ -399,6 +452,13 @@ private struct MatrixCases: View {
 
     var body: some View {
         List {
+            if canCreate {
+                NavigationLink {
+                    NewMatrixCase(api: api, lab: lab, select: select)
+                } label: {
+                    Label("Crear caso en este laboratorio", systemImage: "plus")
+                }
+            }
             if loading { ProgressView() }
             if let error { Text(error) }
             if !loading && cases.isEmpty && error == nil { Text("El laboratorio no tiene casos.") }
@@ -419,6 +479,60 @@ private struct MatrixCases: View {
             do { cases = try await api.cases(in: lab) }
             catch { self.error = error.localizedDescription }
             loading = false
+        }
+    }
+}
+
+private struct NewMatrixCase: View {
+    let api: CaptureAPI
+    let lab: CaptureLab
+    let select: (CaptureCase) -> Void
+    @State private var caseId = ""
+    @State private var variant = ""
+    @State private var name = ""
+    @State private var steps = ""
+    @State private var expected = ""
+    @State private var jiraTicketUrl = ""
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Proyecto", value: lab.project)
+                LabeledContent("Laboratorio", value: lab.cycle)
+            }
+            Section {
+                TextField("ID del caso", text: $caseId).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                TextField("Variante (opcional)", text: $variant)
+                TextField("Nombre del caso", text: $name)
+                TextField("Pasos (opcional)", text: $steps, axis: .vertical)
+                TextField("Resultado esperado (opcional)", text: $expected, axis: .vertical)
+                TextField("URL de Jira (opcional)", text: $jiraTicketUrl).keyboardType(.URL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            .disabled(saving)
+            if let error { Text(error).foregroundStyle(.red) }
+            Button(saving ? "Guardando…" : "Crear caso y usarlo") { Task { await create() } }
+                .disabled(saving || clean(caseId).isEmpty || clean(name).isEmpty)
+        }
+        .navigationTitle("Nuevo caso")
+        .navigationBarBackButtonHidden(saving)
+    }
+
+    private func clean(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func create() async {
+        guard !saving else { return }
+        saving = true
+        error = nil
+        defer { saving = false }
+        do {
+            let created = try await api.createCase(in: lab, caseId: clean(caseId), variant: clean(variant),
+                name: clean(name), steps: clean(steps), expected: clean(expected), jiraTicketUrl: clean(jiraTicketUrl))
+            select(created)
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
@@ -1207,6 +1321,11 @@ private struct ProtoView: View {
     @State private var checking = true
     @State private var error: String?
     @State private var retry = 0
+    @State private var online: Int?
+    @State private var onlineUnavailable = false
+    @State private var smsNumber = ""
+    @State private var recentSMSNumbers: [String] = []
+    @State private var smsStatus: String?
 
     private struct AccessCheck: Equatable {
         let phase: ScenePhase
@@ -1216,6 +1335,51 @@ private struct ProtoView: View {
     var body: some View {
         List {
             if authorized {
+                Section("Usuarios") {
+                    LabeledContent("Online", value: online.map(String.init)
+                                   ?? (onlineUnavailable ? "No disponible" : "Cargando…"))
+                }
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
+                    while !Task.isCancelled {
+                        do {
+                            let count = try await api.onlineCount()
+                            guard !Task.isCancelled else { return }
+                            online = count
+                        } catch {
+                            guard !Task.isCancelled else { return }
+                            online = nil
+                            onlineUnavailable = true
+                        }
+                        do { try await Task.sleep(for: .seconds(30)) }
+                        catch { return }
+                    }
+                }
+                Section {
+                    TextField("Número de teléfono", text: $smsNumber)
+                        .keyboardType(.phonePad)
+                        .textContentType(.telephoneNumber)
+                    PasteButton(payloadType: String.self) { values in
+                        smsNumber = values.first ?? ""
+                        smsStatus = nil
+                    }
+                    Button("Guardar y copiar", action: rememberSMSNumber)
+                        .disabled(smsNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    ForEach(recentSMSNumbers, id: \.self) { number in
+                        LabeledContent {
+                            Button("Copiar") { copySMSNumber(number) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Copiar \(number)")
+                        } label: {
+                            Text(number).monospacedDigit()
+                        }
+                    }
+                    if let smsStatus { Text(smsStatus).font(.footnote) }
+                } header: {
+                    Text("Números de SMS")
+                } footer: {
+                    Text("EviTest guarda los últimos tres números en este iPhone. Para bloquear un número, abre la conversación en Mensajes, toca el remitente y elige Bloquear contacto.")
+                }
                 Section("Red y reloj") {
                     TimelineView(.periodic(from: .now, by: 3)) { _ in
                         LabeledContent("IP Wi-Fi", value: wifiAddress ?? "No disponible")
@@ -1287,15 +1451,39 @@ private struct ProtoView: View {
                 stopMonitoring()
                 if scenePhase == .background {
                     authorized = false
+                    smsNumber = ""
+                    smsStatus = nil
                     calls.stop()
                 }
             }
         }
         .onDisappear {
             authorized = false
+            smsNumber = ""
+            smsStatus = nil
             stopMonitoring()
             calls.stop()
         }
+    }
+
+    private func rememberSMSNumber() {
+        guard let number = SMSNumberHistory.number(from: smsNumber) else {
+            smsStatus = "Ingresa un solo número de teléfono de 7 a 15 dígitos."
+            return
+        }
+        do {
+            recentSMSNumbers = try SMSNumberHistory.remember(number)
+            smsNumber = ""
+            copySMSNumber(number)
+        } catch {
+            smsStatus = error.localizedDescription
+        }
+    }
+
+    private func copySMSNumber(_ number: String) {
+        UIPasteboard.general.setItems([["public.utf8-plain-text": number]],
+                                       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        smsStatus = "Número copiado."
     }
 
     private var wifiAddress: String? {
@@ -1358,6 +1546,8 @@ private struct ProtoView: View {
             guard !Task.isCancelled, scenePhase == .active else { return }
             authorized = account.role == "admin"
             if authorized {
+                do { recentSMSNumbers = try SMSNumberHistory.load() }
+                catch { smsStatus = error.localizedDescription }
                 calls.start()
                 if motion.isDeviceMotionAvailable {
                     motion.deviceMotionUpdateInterval = 0.1

@@ -11,6 +11,7 @@
 		A0000000000000000000000F /* CaptureAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* CaptureAPI.swift */; };
 		A00000000000000000000010 /* CaptureModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* CaptureModel.swift */; };
 		A00000000000000000000021 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000022 /* Assets.xcassets */; };
+		A00000000000000000000024 /* CapturePhotoEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000025 /* CapturePhotoEditor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -20,6 +21,7 @@
 		A00000000000000000000013 /* CaptureModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModel.swift; sourceTree = "<group>"; };
 		A00000000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A00000000000000000000022 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A00000000000000000000025 /* CapturePhotoEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePhotoEditor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -45,6 +47,7 @@
 				A00000000000000000000011 /* EviTestCaptureApp.swift */,
 				A00000000000000000000012 /* CaptureAPI.swift */,
 				A00000000000000000000013 /* CaptureModel.swift */,
+				A00000000000000000000025 /* CapturePhotoEditor.swift */,
 				A00000000000000000000022 /* Assets.xcassets */,
 				A00000000000000000000014 /* Info.plist */,
 			);
@@ -121,6 +124,7 @@
 				A0000000000000000000000E /* EviTestCaptureApp.swift in Sources */,
 				A0000000000000000000000F /* CaptureAPI.swift in Sources */,
 				A00000000000000000000010 /* CaptureModel.swift in Sources */,
+				A00000000000000000000024 /* CapturePhotoEditor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

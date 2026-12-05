@@ -5,7 +5,75 @@ import { join } from 'node:path'
 import test from 'node:test'
 import ExcelJS from 'exceljs'
 import sharp from 'sharp'
-import { exportImage, extract, makeReport, recognizableImage, recognize, scrub } from '../backend/documents.js'
+import { exportImage, extract, makeReport, mapMobileRecognition, recognizableImage, recognize, scrub } from '../backend/documents.js'
+
+test('una plantilla desde texto vuelve a extraer valores nuevos y deja ambigüedades para revisión', async () => {
+  const template = { type: 'Boleta', regions: [
+    { mode: 'text', field: 'total', before: 'TOTAL A PAGAR', after: 'CLP', previous: '' },
+    { mode: 'text', field: 'store', before: '', after: '', previous: 'Tienda' },
+    { mode: 'text', field: 'terminal', before: '', after: 'Terminal', previous: '' }
+  ] }
+  const read = text => mapMobileRecognition(template, { text, lines: [], crops: {} })
+  const result = await read('TOTAL A PAGAR $12.490 clp\nTIENDA\nSucursal Centro\n03 Terminal')
+  assert.deepEqual(result.fields, { type: 'Boleta', total: '12.490', store: 'Sucursal Centro', terminal: '03' })
+  const ambiguous = await read('TOTAL A PAGAR $12.490 CLP\nTOTAL A PAGAR $19.490 CLP')
+  assert.equal(ambiguous.fields.total, '')
+  assert.equal(ambiguous.readings[0].review, true)
+})
+
+test('extrae fecha corta y hora de las columnas de la boleta bajo FECHA HORA', async () => {
+  const previous = 'FECHA HORA LOCAL CA: TRX ID'
+  const template = { type: 'Boleta', regions: [
+    { mode: 'text', field: 'date', before: '', after: '', previous, column: 0 },
+    { mode: 'text', field: 'time', before: '', after: '', previous, column: 1 }
+  ] }
+  const read = async row => mapMobileRecognition(template, {
+    text: 'SALDO DE PUNTOS al. 06-11-2026: 5193\n' + previous + '\n' + row + '\nATENDIDO POR: 0012',
+    lines: [], crops: {}
+  })
+  const result = await read('03/12/26 :15:03 1501:03 007040')
+  assert.deepEqual(result.fields, { type: 'Boleta', date: '2026-12-03', time: '15:03' })
+  assert.equal(result.readings[1].review, true)
+  const next = await read('04/12/26 17:41:02 1501:04 007041')
+  assert.deepEqual(next.fields, { type: 'Boleta', date: '2026-12-04', time: '17:41' })
+  assert.equal(next.readings[1].review, undefined)
+  assert.equal((await read('31/02/26 17:41:02 1501:04 007041')).fields.date, '')
+})
+
+test('las palabras clave recuperan fecha y hora flexibles y descartan otros montos', async () => {
+  const template = { type: 'Boleta', regions: [
+    { mode: 'text', field: 'date', keywords: ['FECHA HORA'] },
+    { mode: 'text', field: 'time', keywords: ['FECHA HORA'] },
+    { mode: 'text', field: 'total', keywords: ['TOTAL A PAGAR', 'TOTAL'] }
+  ] }
+  const read = text => mapMobileRecognition(template, { text, lines: [], crops: {} })
+  const heading = 'SALDO DE PUNTOS 06-11-2026\nFECHA.  HORA LOCAL CA: TRX ID'
+  const captured = await read(heading + '\n03/12/26 :15:03 1501:03 007040\nSUB TOTAL $1.398\nTOTAL. IVA 19,00% $254\nTOTAL: $1.590')
+  assert.deepEqual(captured.fields, { type: 'Boleta', date: '2026-12-03', time: '15:03', total: '1.590' })
+  assert.equal(captured.readings[1].review, true)
+  const changed = await read('FECHA HORA 04/12/26 17:20:58\nTOTAL $999\nTOTAL A PAGAR\n$2.490')
+  assert.deepEqual(changed.fields, { type: 'Boleta', date: '2026-12-04', time: '17:20', total: '2.490' })
+  assert.equal((await read('TOTAL $1.590\nTOTAL $2.590')).readings[2].review, true)
+})
+
+test('el mapeo Regex usa capturas y descarta valores distintos para el mismo campo', async () => {
+  const template = { type: 'Comprobante de pago', regions: [
+    { field: 'total', mode: 'regex', pattern: String.raw`^TOTAL[ \t]*\$(?<valor>[\d.]+)` },
+    { field: 'date', mode: 'regex', pattern: String.raw`^FECHA[ \t]*(\d{2}/\d{2}/\d{2})` }
+  ] }
+  const read = text => mapMobileRecognition(template, { text, lines: [], crops: {} })
+  const result = await read('SUBTOTAL $200\nTOTAL $12.490\nFECHA 03/12/26')
+  assert.deepEqual(result.fields, { type: 'Comprobante de pago', total: '12.490', date: '2026-12-03' })
+  const ambiguous = await read('TOTAL $12.490\nTOTAL $15.490')
+  assert.equal(ambiguous.fields.total, '')
+  assert.equal(ambiguous.readings[0].review, true)
+})
+
+test('el mapeo Regex cancela expresiones que exceden el tiempo disponible', async () => {
+  const template = { type: 'Boleta', regions: [{ field: 'store', mode: 'regex', pattern: '^(a+)+$' }] }
+  await assert.rejects(mapMobileRecognition(template, { text: 'a'.repeat(45) + '!', lines: [], crops: {} }),
+    { status: 422 })
+})
 
 test('distingue el folio de la nota de crédito del folio de la venta original', () => {
   const fields = extract('NOTA DE CRÉDITO\nFolio de venta original: 40971\nFolio: 20458\nFecha: 3/5/2026 13:07\nTotal: $9.990')

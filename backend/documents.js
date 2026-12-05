@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { Worker } from 'node:worker_threads'
 import { Document, HeadingLevel, ImageRun, Packer, Paragraph } from 'docx'
 import ExcelJS from 'exceljs'
 import sharp from 'sharp'
@@ -65,7 +66,7 @@ const regionPatterns = {
   folio: /^[\s#:]*(\d[\d-]*)\s*$/,
   originalFolio: /^[\s#:]*(\d[\d-]*)\s*$/,
   total: /^\s*\$?\s*(\d+(?:[.,]\d+)*)\s*$/,
-  date: /^\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}|\d{4}-\d{2}-\d{2})\s*$/,
+  date: /^\s*(\d{1,2}[\/.-]\d{1,2}[\/.-](?:\d{2}|\d{4})|\d{4}-\d{2}-\d{2})\s*$/,
   time: /^\s*((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?\s*$/
 }
 
@@ -75,7 +76,8 @@ function regionValue(field, raw) {
   const match = raw.match(pattern)?.[1]
   if (!match) return ''
   if (field !== 'date') return match
-  const value = extract(match).date
+  const short = match.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2})$/)
+  const value = short ? '20' + short[3] + '-' + short[2].padStart(2, '0') + '-' + short[1].padStart(2, '0') : extract(match).date
   const date = new Date(value)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '1000' ? value : ''
 }
@@ -111,6 +113,122 @@ function fallbackValue(lines, field) {
   if (!regionPatterns[field]) return ''
   const candidates = new Set(lines.map(line => regionValue(field, extract(line)[field])).filter(Boolean))
   return candidates.size === 1 ? [...candidates][0] : ''
+}
+
+function stripTextAnchor(line, anchor, fromEnd = false) {
+  if (!anchor) return line
+  const expected = normalizeLabel(anchor)
+  const normalized = normalizeLabel(line)
+  if (!(fromEnd ? normalized.endsWith(expected) : normalized.startsWith(expected))) return null
+  let length = 1
+  while (length < line.length && normalizeLabel(fromEnd ? line.slice(-length) : line.slice(0, length)).length < expected.length) length++
+  if (!fromEnd) {
+    while (/^\p{M}/u.test(line.slice(length))) length++
+    if (/\p{L}$/u.test(anchor) && /^\p{L}/u.test(line.slice(length))) return null
+    return line.slice(length).replace(/^\s*[:#]?\s*/, '')
+  }
+  return line.slice(0, -length).trimEnd()
+}
+
+const keywordValues = {
+  folio: /^\s*[:#°º.]*\s*(\d[\d-]*)(?![\d-])/,
+  originalFolio: /^\s*[:#°º.]*\s*(\d[\d-]*)(?![\d-])/,
+  total: /^\s*[:#.]?\s*\$?\s*(\d+(?:[.,]\d+)*)(?![\d.,%])/,
+  date: /(?<![\d/.-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2}))(?![\d/.-])/,
+  time: /(?<![\d:]):?(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])/
+}
+
+function readKeyword(lines, { field, keywords }) {
+  for (const keyword of keywords) {
+    const words = normalizeLabel(keyword).match(/[\p{L}\p{N}]+/gu)
+    const anchor = new RegExp('^' + words.join('[^\\p{L}\\p{N}]+') + '(?=$|[^\\p{L}\\p{N}])', 'u')
+    const candidates = new Map()
+    for (const [index, line] of lines.entries()) {
+      const matched = normalizeLabel(line).match(anchor)?.[0]
+      if (!matched) continue
+      let end = 0
+      while (end < line.length && normalizeLabel(line.slice(0, end)).length < matched.length) end++
+      while (/^\p{M}/u.test(line.slice(end))) end++
+      const tail = line.slice(end).trim()
+      const pattern = keywordValues[field]
+      const sources = [tail]
+      if (!tail || /^[\s:#$°º.-]+$/.test(tail) || field === 'date' || field === 'time') {
+        sources.push(lines[index + 1] ?? '')
+      }
+      for (const source of sources) {
+        const match = pattern?.exec(source)
+        const raw = pattern ? (field === 'date' || field === 'time' ? match?.[0] : match?.[1])
+          : source.replace(/^\s*[:#]\s*/, '').trim()
+        if (!raw) continue
+        const review = field === 'time' && raw.startsWith(':')
+        const value = regionValue(field, review ? raw.slice(1) : raw)
+        if (value) {
+          candidates.set(value, { raw, value, ...(review ? { review: true } : {}) })
+          break
+        }
+      }
+    }
+    if (candidates.size === 1) return candidates.values().next().value
+    if (candidates.size > 1) return { raw: '', value: '', review: true }
+  }
+  return { raw: '', value: '' }
+}
+
+function readTextSelection(lines, { field, before, after, previous, column, keywords }) {
+  if (keywords?.length) return readKeyword(lines, { field, keywords })
+  const candidates = new Map()
+  const previousLabel = text => normalizeLabel(text.replace(/\s*[:#]+$/, '').trim())
+  for (const [index, line] of lines.entries()) {
+    if (previous && previousLabel(lines[index - 1] ?? '') !== previousLabel(previous)) continue
+    const start = stripTextAnchor(line, before)
+    if (start === null) continue
+    const raw = column === undefined ? stripTextAnchor(start, after, true)?.trim() : start.split(/\s+/)[column]
+    if (!raw) continue
+    const review = field === 'time' && raw.startsWith(':')
+    const value = regionValue(field, review ? raw.slice(1) : raw)
+    if (value) candidates.set(value, { raw, value, ...(review ? { review: true } : {}) })
+  }
+  if (candidates.size !== 1) return { raw: '', value: '', ...(candidates.size > 1 ? { review: true } : {}) }
+  return candidates.values().next().value
+}
+
+export const isTextTemplate = regions => regions.some(region => region.mode === 'text' || region.mode === 'regex')
+
+let activeRegexWorkers = 0
+async function regexReadings(text, regions) {
+  const rules = regions.filter(region => region.mode === 'regex')
+  if (!rules.length) return new Map()
+  if (activeRegexWorkers >= 2) throw Object.assign(new Error('El mapeo está ocupado. Reintenta.'), { status: 503 })
+  activeRegexWorkers++
+  let worker
+  let timeout
+  try {
+    worker = new Worker(new URL('./ocr-regex-worker.js', import.meta.url), {
+      workerData: { text, rules }, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 24 }
+    })
+    const matches = await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(Object.assign(
+        new Error('La expresión regular tardó demasiado. Acótala a una etiqueta o a una línea.'), { status: 422 })), 600)
+      worker.once('message', resolve)
+      worker.once('error', reject)
+      worker.once('exit', () => reject(new Error('No se pudo evaluar la expresión regular.')))
+    })
+    return new Map(matches.map(([field, values]) => {
+      const candidates = new Map()
+      for (const raw of values ?? []) {
+        const value = regionValue(field, raw.trim())
+        if (value) candidates.set(value, raw.trim())
+      }
+      if (candidates.size !== 1 || !values) {
+        return [field, { raw: '', value: '', ...(candidates.size > 1 || !values ? { review: true } : {}) }]
+      }
+      const [[value, raw]] = candidates
+      return [field, { value, raw }]
+    }))
+  } finally {
+    clearTimeout(timeout)
+    try { await worker?.terminate() } finally { activeRegexWorkers-- }
+  }
 }
 
 function positionWords(tsv) {
@@ -171,8 +289,39 @@ function readPosition(lines, region, width, height) {
     ...(best.candidate.confidence < 65 ? { review: true } : {}) }
 }
 
+async function applyTemplate(text, template, positions, width, height, readCrop) {
+  const fields = { type: template.type }
+  const readings = []
+  const lines = text.normalize('NFC').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  const regex = await regexReadings(text, template.regions)
+  for (const region of template.regions) {
+    let reading
+    if (region.mode === 'position') {
+      reading = readPosition(positions, region, width, height)
+    } else if (region.mode === 'label') {
+      reading = readLabel(lines, region.field, region.label)
+    } else if (region.mode === 'text') {
+      reading = readTextSelection(lines, region)
+    } else if (region.mode === 'regex') {
+      reading = regex.get(region.field)
+    } else {
+      const raw = scrub(await readCrop(region))
+      const value = regionValue(region.field, raw)
+      const fallback = value ? '' : fallbackValue(lines, region.field)
+      reading = { raw, value: value || fallback, ...(fallback ? { fallback: true } : {}) }
+    }
+    fields[region.field] = reading.value
+    readings.push({ field: region.field, ...reading })
+  }
+  return { fields, text, readings }
+}
+
+export function mapMobileRecognition(template, { text, lines, crops }) {
+  return applyTemplate(scrub(text), template, lines, 10_000, 10_000, region => crops[region.field] ?? '')
+}
+
 let activeOcr = 0
-export async function recognize(buffer, template) {
+export async function recognize(buffer, template, adaptive = false) {
   if (activeOcr >= 2) throw new Error('El OCR está ocupado. Puedes reintentar o ingresar los datos.')
   activeOcr++
   let directory
@@ -185,7 +334,8 @@ export async function recognize(buffer, template) {
       if (timeout <= 0) throw new Error('Se agotó el tiempo de OCR.')
       await writeFile(input, image, { mode: 0o600 })
       const { stdout } = await promisify(execFile)(process.env.OCR_BIN || 'tesseract',
-        [input, 'stdout', '-l', process.env.OCR_LANG || 'spa', '--psm', mode, ...(format ? [format] : [])],
+        [input, 'stdout', '-l', process.env.OCR_LANG || 'spa', '--psm', mode,
+          ...(adaptive ? ['-c', 'thresholding_method=2'] : []), ...(format ? [format] : [])],
         { timeout, maxBuffer: 512_000, env: { ...process.env, OMP_THREAD_LIMIT: '1' } })
       return format ? stdout : scrub(stdout.trim())
     }
@@ -193,51 +343,24 @@ export async function recognize(buffer, template) {
     const fields = extract(text)
     if (!template) return { fields, text }
 
-    fields.type = template.type
     const { width, height } = await sharp(buffer).metadata()
-    const readings = []
-    const lines = text.normalize('NFC').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
     let positions = []
     if (template.regions.some(region => region.mode === 'position')) {
       try { positions = positionWords(await read(buffer, '6', 'tsv')) } catch {
         // Keep the other template methods available if coordinates could not be read.
       }
     }
-    for (const region of template.regions) {
-      if (region.mode === 'position') {
-        const reading = readPosition(positions, region, width, height)
-        fields[region.field] = reading.value
-        readings.push({ field: region.field, ...reading })
-        continue
-      }
-      let raw = ''
-      let value = ''
-      let fallback = false
-      if (region.mode === 'label') {
-        ({ raw, value } = readLabel(lines, region.field, region.label))
-      } else {
-        const left = Math.min(width - 1, Math.floor(region.x * width))
-        const top = Math.min(height - 1, Math.floor(region.y * height))
-        const crop = await sharp(buffer).extract({
-          left, top,
-          width: Math.min(width - left, Math.max(1, Math.ceil(region.w * width))),
-          height: Math.min(height - top, Math.max(1, Math.ceil(region.h * height)))
-        }).extend({ top: 10, bottom: 10, left: 10, right: 10, background: '#ffffff' }).jpeg().toBuffer()
-        try {
-          raw = await read(crop, '7')
-          value = regionValue(region.field, raw)
-        } catch {
-          // A failed region can still use the text of the complete document.
-        }
-        if (!value) {
-          value = fallbackValue(lines, region.field)
-          fallback = Boolean(value)
-        }
-      }
-      fields[region.field] = value
-      readings.push({ field: region.field, raw, value, ...(fallback ? { fallback } : {}) })
-    }
-    return { fields, text, readings }
+    const mapped = await applyTemplate(text, template, positions, width, height, async region => {
+      const left = Math.min(width - 1, Math.floor(region.x * width))
+      const top = Math.min(height - 1, Math.floor(region.y * height))
+      const crop = await sharp(buffer).extract({
+        left, top,
+        width: Math.min(width - left, Math.max(1, Math.ceil(region.w * width))),
+        height: Math.min(height - top, Math.max(1, Math.ceil(region.h * height)))
+      }).extend({ top: 10, bottom: 10, left: 10, right: 10, background: '#ffffff' }).jpeg().toBuffer()
+      try { return await read(crop, '7') } catch { return '' }
+    })
+    return isTextTemplate(template.regions) ? mapped : { ...mapped, fields: { ...fields, ...mapped.fields } }
   } finally {
     activeOcr--
     if (directory) await rm(directory, { recursive: true, force: true })

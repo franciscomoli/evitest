@@ -8,6 +8,7 @@ struct CaptureAccount: Decodable {
 
 struct CaptureLab: Decodable, Identifiable {
     let id: String
+    let projectId: String?
     let project: String
     let cycle: String
     let caseCount: Int?
@@ -90,6 +91,29 @@ struct CaptureMetadata: Codable, Equatable {
         [name, project, cycle, caseId, execution].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             && [name, project, cycle, caseId, variant, execution].allSatisfy { $0.utf16.count <= 120 }
     }
+}
+
+struct CaptureOCRTemplate: Decodable, Identifiable, Sendable {
+    struct Region: Decodable, Sendable {
+        let mode: String
+    }
+
+    let id: String
+    let name: String
+    let type: String
+    let regions: [Region]
+
+    var editorType: Int {
+        if regions.contains(where: { $0.mode == "regex" }) { return 3 }
+        return regions.contains(where: { $0.mode == "text" }) ? 2 : 1
+    }
+    var usesRecognizedText: Bool { editorType != 1 }
+}
+
+struct CaptureOCRSuggestions: Decodable {
+    let text: String?
+    let fields: [String: String]
+    let review: [String]
 }
 
 struct CaptureAPIError: LocalizedError {
@@ -177,6 +201,43 @@ final class CaptureAPI {
         try JSONDecoder().decode(CaptureAccount.self, from: await send("me"))
     }
 
+    func onlineCount() async throws -> Int {
+        struct Presence: Decodable { let onlineCount: Int }
+        return try JSONDecoder().decode(Presence.self, from: await send("online-count")).onlineCount
+    }
+
+    func ocrTemplates() async throws -> [CaptureOCRTemplate] {
+        try JSONDecoder().decode([CaptureOCRTemplate].self, from: await send("mobile/ocr-templates"))
+    }
+
+    func mapReading(_ text: String, templateId: String) async throws -> CaptureOCRSuggestions {
+        struct Request: Encodable {
+            let templateId: String
+            let text: String
+        }
+        let request = Request(templateId: templateId, text: text)
+        return try JSONDecoder().decode(CaptureOCRSuggestions.self, from: await send("mobile/ocr", method: "POST",
+            body: JSONEncoder().encode(request), contentType: "application/json"))
+    }
+
+    func readImage(_ image: Data, adaptive: Bool, templateId: String? = nil) async throws -> CaptureOCRSuggestions {
+        let boundary = "EviTest-" + UUID().uuidString
+        var body = Data()
+        func append(_ text: String) { body.append(contentsOf: text.utf8) }
+        func appendField(_ name: String, _ value: String) {
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n")
+        }
+        if let templateId { appendField("templateId", templateId) }
+        if adaptive { appendField("mode", "adaptive") }
+        append("--\(boundary)\r\nContent-Disposition: form-data; name=\"adjusted\"; filename=\"ocr.jpg\"\r\n")
+        append("Content-Type: image/jpeg\r\n\r\n")
+        body.append(image)
+        append("\r\n--\(boundary)--\r\n")
+        let response = try await send("mobile/ocr-preview", method: "POST", body: body,
+                                      contentType: "multipart/form-data; boundary=\(boundary)")
+        return try JSONDecoder().decode(CaptureOCRSuggestions.self, from: response)
+    }
+
     func logout() async {
         _ = try? await send("logout", method: "POST")
         invalidate()
@@ -192,6 +253,18 @@ final class CaptureAPI {
 
     func cases(in lab: CaptureLab) async throws -> [CaptureCase] {
         try await labDetail(lab.id).cases
+    }
+
+    func createCase(in lab: CaptureLab, caseId: String, variant: String, name: String, steps: String,
+                    expected: String, jiraTicketUrl: String) async throws -> CaptureCase {
+        struct CreatedCase: Decodable { let id: String }
+        let values = ["caseId": caseId, "variant": variant, "name": name, "steps": steps,
+                      "expected": expected, "jiraTicketUrl": jiraTicketUrl]
+        let response = try await send("functional-labs/" + lab.id + "/cases", method: "POST",
+                                      body: JSONEncoder().encode(values), contentType: "application/json")
+        let created = try JSONDecoder().decode(CreatedCase.self, from: response)
+        return CaptureCase(id: created.id, caseId: caseId, variant: variant, name: name, steps: steps,
+                           expected: expected, jiraTicketUrl: jiraTicketUrl, evidenceCount: 0)
     }
 
     func labDetail(_ id: String) async throws -> FunctionalLabDetail {
@@ -226,24 +299,32 @@ final class CaptureAPI {
         try await send("evidences/" + id + "/image/" + version.rawValue)
     }
 
-    func upload(id: UUID, metadata: CaptureMetadata, images: [Data]) async throws -> [String] {
+    func upload(id: UUID, metadata: CaptureMetadata, images: [Data], adjustments: [Int: CaptureAdjustment],
+                documents: [Int: [String: String]]) async throws -> [String] {
         struct Receipt: Decodable { let ids: [String] }
         let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(metadata))
         guard var payload = fields as? [String: Any] else {
             throw CaptureAPIError(message: "No se pudo preparar la captura.")
         }
         payload["captureId"] = id.uuidString.lowercased()
+        if !documents.isEmpty { payload["documents"] = images.indices.map { documents[$0] ?? [:] } }
         let boundary = "EviTest-" + UUID().uuidString
         var body = Data()
         func append(_ text: String) { body.append(contentsOf: text.utf8) }
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n")
         body.append(try JSONSerialization.data(withJSONObject: payload))
         append("\r\n")
-        for (index, image) in images.enumerated() {
-            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"images\"; filename=\"evidencia-\(index + 1).jpg\"\r\n")
+        func appendImage(_ image: Data, field: String, filename: String) {
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"\(filename)\"\r\n")
             append("Content-Type: image/jpeg\r\n\r\n")
             body.append(image)
             append("\r\n")
+        }
+        for (index, image) in images.enumerated() {
+            appendImage(image, field: "images", filename: "evidencia-\(index + 1).jpg")
+            if let adjustment = adjustments[index] {
+                appendImage(adjustment.image, field: "adjusted", filename: "\(index + 1).jpg")
+            }
         }
         append("--\(boundary)--\r\n")
         let response = try await send("mobile/evidences", method: "POST", body: body,
