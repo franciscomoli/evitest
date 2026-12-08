@@ -109,6 +109,19 @@ function dateOK(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
+function pagination(req, total, pageSize = 50) {
+  const requested = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1))
+  const pages = Math.ceil(total / pageSize) || 1
+  const page = Math.min(requested, pages)
+  return { page, pageSize, offset: (page - 1) * pageSize }
+}
+
+function setPaginationHeaders(res, paging, total) {
+  res.set('X-Page', String(paging.page))
+  res.set('X-Page-Size', String(paging.pageSize))
+  res.set('X-Total-Count', String(total))
+}
+
 function normalize(body) {
   if (!body || typeof body !== 'object') fail(400, 'Datos de evidencia inválidos.')
   const values = {}
@@ -188,7 +201,7 @@ async function evidence(id, columns = publicFields) {
   return row
 }
 
-async function search(filters = {}, ids) {
+function evidenceConditions(filters = {}, ids) {
   if (!filters || typeof filters !== 'object') fail(400, 'Filtros inválidos.')
   const clauses = []
   const params = []
@@ -218,12 +231,29 @@ async function search(filters = {}, ids) {
     clauses.push('id IN (' + ids.map(() => '?').join(',') + ')')
     params.push(...ids)
   }
-  const [rows] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence'
-    + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '') + ' ORDER BY created DESC,id', params)
+  return { clauses, params }
+}
+
+function fuzzyMatch(item, query) {
+  return !query || ['folio', 'originalFolio', 'name', 'store', 'caseId', 'variant', 'environment', 'testUser', 'observations', 'memberid'].some(
+    name => (item[name] ?? '').toLocaleLowerCase('es').includes(query))
+}
+
+async function search(filters = {}, ids) {
+  const { clauses, params } = evidenceConditions(filters, ids)
   const query = typeof filters.q === 'string' ? filters.q.trim().toLocaleLowerCase('es') : ''
-  return rows.map(unpack).filter(item => !query ||
-    ['folio', 'originalFolio', 'name', 'store', 'caseId', 'variant', 'environment', 'testUser', 'observations', 'memberid'].some(
-      name => (item[name] ?? '').toLocaleLowerCase('es').includes(query)))
+  const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''
+  if (!query) {
+    const [countRows] = await pool.execute('SELECT COUNT(*) AS total FROM qa_evidence' + where, params)
+    if (Number(countRows[0].total) > 100) fail(400, 'Acota la selección a un máximo de 100 evidencias por reporte.')
+    const [rows] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence' + where
+      + ' ORDER BY created DESC,id DESC LIMIT 101', params)
+    return rows.map(unpack)
+  }
+  const [rows] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence' + where
+    + ' ORDER BY created DESC,id DESC LIMIT 10001', params)
+  if (rows.length > 10000) fail(422, 'Acota los filtros del reporte para reducir los registros que debe revisar.')
+  return rows.map(unpack).filter(item => fuzzyMatch(item, query))
 }
 
 const app = express()
@@ -598,10 +628,13 @@ app.get('/api/dashboard', async (req, res) => {
   const conditions = scopeWhere({ project_id: 'x.project_id', project: 'e.project', lab: 'x.lab_id' })
   const params = [...scopeParams]
   const date = 'COALESCE(e.document_date, DATE(e.created))'
-  for (const [operator, value] of [['>=', from], ['<=', to]]) {
-    if (!value) continue
-    conditions.push(date + operator + '?')
-    params.push(value)
+  if (from) {
+    conditions.push('(e.document_date>=? OR (e.document_date IS NULL AND e.created>=?))')
+    params.push(from, from + ' 00:00:00')
+  }
+  if (to) {
+    conditions.push('(e.document_date<=? OR (e.document_date IS NULL AND e.created<DATE_ADD(?,INTERVAL 1 DAY)))')
+    params.push(to, to)
   }
   const [projects] = await pool.query('SELECT id,name FROM qa_projects ORDER BY name')
   const [labs] = await pool.query('SELECT id,project_id AS projectId,cycle FROM qa_functional_labs ORDER BY project,cycle')
@@ -609,46 +642,57 @@ app.get('/api/dashboard', async (req, res) => {
   const [[matrix]] = await pool.execute(`SELECT COUNT(*) AS total
     FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
     ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}`, scopeParams)
-  const [rows] = await pool.execute(`SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,
+  const grouped = `SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,
       e.execution_code AS execution,e.execution_id AS executionId,
-      x.project_id AS projectId,x.lab_id AS labId,x.matrix_case_id AS matrixCaseId,x.executed_at AS executedAt,x.result AS executionResult,
-      e.result,e.status,COUNT(*) AS evidenceCount,MAX(${date}) AS lastDate
+      x.project_id AS projectId,x.lab_id AS labId,x.matrix_case_id AS matrixCaseId,
+      x.executed_at AS executedAt,x.result AS executionResult,COUNT(*) AS evidenceCount,
+      MAX(e.status='Pendiente') AS inReview,
+      CASE WHEN COUNT(DISTINCT e.result)=1 THEN MIN(e.result) ELSE 'Mixto' END AS result,
+      GROUP_CONCAT(DISTINCT e.result ORDER BY e.result SEPARATOR ',') AS resultValues,
+      MAX(${date}) AS lastDate
       FROM qa_evidence e LEFT JOIN qa_executions x ON x.id=e.execution_id
       ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
-      GROUP BY e.project,e.cycle,e.case_id,e.variant,e.execution_code,e.execution_id,
-        x.project_id,x.lab_id,x.matrix_case_id,x.executed_at,x.result,e.result,e.status ORDER BY lastDate DESC`, params)
-  const executions = new Map()
-  const cases = new Set()
-  let evidenceCount = 0
+      GROUP BY e.execution_id,e.project,e.cycle,e.case_id,e.variant,e.execution_code,
+        x.project_id,x.lab_id,x.matrix_case_id,x.executed_at,x.result`
+  const [caseRows] = await pool.execute(`SELECT COUNT(*) AS total FROM (
+      SELECT COALESCE(x.project_id,e.project) AS projectKey,COALESCE(x.lab_id,e.cycle) AS labKey,e.case_id
+      FROM qa_evidence e LEFT JOIN qa_executions x ON x.id=e.execution_id
+      ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
+      GROUP BY projectKey,labKey,e.case_id) cases`, params)
+  const pageSize = 24
+  const requestedPage = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1))
+  const loadPage = page => pool.execute(`SELECT grouped_executions.*,
+      COUNT(*) OVER() AS total,SUM(evidenceCount) OVER() AS totalEvidenceCount,
+      SUM(inReview) OVER() AS totalInReview,
+      SUM(result='Aprobado') OVER() AS approved,SUM(result='Fallido') OVER() AS failed,
+      SUM(result='Pendiente') OVER() AS pending,SUM(result='Bloqueado') OVER() AS blocked,
+      SUM(result='Mixto') OVER() AS mixed
+      FROM (${grouped}) grouped_executions
+      ORDER BY lastDate DESC,executionId DESC,caseId DESC LIMIT ? OFFSET ?`,
+  [...params, pageSize, (page - 1) * pageSize])
+  let page = requestedPage
+  let [rows] = await loadPage(page)
+  if (!rows.length && page > 1) {
+    const [firstPage] = await loadPage(1)
+    const pageCount = Math.ceil(Number(firstPage[0]?.total || 0) / pageSize) || 1
+    page = Math.min(page, pageCount)
+    ;[rows] = page === 1 ? [firstPage] : await loadPage(page)
+  }
+  const summary = rows[0] ?? {}
   const resultCounts = Object.fromEntries(results.map(result => [result, 0]))
-  resultCounts.Mixto = 0
-  for (const row of rows) {
-    const { project, cycle, caseId, variant, execution, executionId, projectId, labId, matrixCaseId, executedAt, executionResult, lastDate } = row
-    const key = executionId ?? JSON.stringify([project, cycle, caseId, variant, execution])
-    cases.add(JSON.stringify([projectId ?? project, labId ?? cycle, caseId]))
-    if (!executions.has(key)) {
-      executions.set(key, { project, cycle, caseId, variant, execution, executionId, projectId, labId, matrixCaseId,
-        executedAt, executionResult, lastDate, evidenceCount: 0, inReview: false, results: [] })
-    }
-    const entry = executions.get(key)
-    const count = Number(row.evidenceCount)
-    entry.evidenceCount += count
-    evidenceCount += count
-    entry.inReview ||= row.status === 'Pendiente'
-    if (!entry.results.includes(row.result)) entry.results.push(row.result)
-  }
-  const items = [...executions.values()]
-  let inReview = 0
-  for (const entry of items) {
-    if (entry.inReview) inReview++
-    const result = entry.results.length === 1 ? entry.results[0] : 'Mixto'
-    if (Object.hasOwn(resultCounts, result)) resultCounts[result]++
-  }
-  const page = Math.min(Math.max(1, parseInt(req.query.page, 10) || 1), Math.ceil(items.length / 24) || 1)
+  resultCounts.Mixto = Number(summary.mixed || 0)
+  resultCounts.Aprobado = Number(summary.approved || 0)
+  resultCounts.Fallido = Number(summary.failed || 0)
+  resultCounts.Pendiente = Number(summary.pending || 0)
+  resultCounts.Bloqueado = Number(summary.blocked || 0)
+  const evidenceCount = Number(summary.totalEvidenceCount || 0)
   res.json({ projects: projects.map(row => row.name), projectOptions: projects, labs, totalCases: evidenceCount + Number(matrix.total),
     plannedCases: Number(matrix.total), evidenceCount,
-    cases: cases.size, total: items.length, inReview, resultCounts,
-    page, items: items.slice((page - 1) * 24, page * 24) })
+    cases: Number(caseRows[0].total), total: Number(summary.total || 0), inReview: Number(summary.totalInReview || 0), resultCounts,
+    page, items: rows.map(({ total: _total, totalEvidenceCount: _evidenceCount, totalInReview: _inReview,
+      approved: _approved, failed: _failed, pending: _pending, blocked: _blocked, mixed: _mixed, ...row }) => ({
+      ...row, evidenceCount: Number(row.evidenceCount), inReview: Boolean(row.inReview),
+      results: row.resultValues ? row.resultValues.split(',') : [] })) })
 })
 
 function matrixText(value, label, max = 120, required = false) {
@@ -1017,10 +1061,14 @@ function sealTestReport(file, id) {
 app.get('/api/test-records/:section', async (req, res) => {
   const { section } = req.params
   const categories = recordCategories(section)
+  const [[count]] = await pool.execute('SELECT COUNT(*) AS total FROM qa_test_records WHERE section=?', [section])
+  const total = Number(count.total)
+  const paging = pagination(req, total)
   const [items] = await pool.execute(`SELECT id,project,project_id AS projectId,name,category,result,created,
     (report IS NOT NULL) AS hasReport${section === 'non-functional' ? ',tool' : ''}
-    FROM qa_test_records WHERE section=? ORDER BY created DESC,id`, [section])
-  res.json({ categories, items })
+    FROM qa_test_records WHERE section=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?`,
+  [section, paging.pageSize, paging.offset])
+  res.json({ categories, items, total, page: paging.page, pageSize: paging.pageSize })
 })
 
 app.post('/api/test-records/:section', edit, htmlReport, async (req, res) => {
@@ -1136,10 +1184,35 @@ app.get('/api/test-records/:section/:id/report', async (req, res) => {
 })
 
 app.get('/api/evidences', async (req, res) => {
-  const rows = await search(req.query)
-  const page = Math.max(1, Math.min(100000, parseInt(req.query.page, 10) || 1))
+  const { clauses, params } = evidenceConditions(req.query)
+  const pageSize = 24
+  const requestedPage = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1))
+  const query = typeof req.query.q === 'string' ? req.query.q.trim().toLocaleLowerCase('es') : ''
+  let rows
+  let total
+  let page
+  if (query) {
+    const scanLimit = 5001
+    const [candidates] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence'
+      + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '') + ' ORDER BY created DESC,id DESC LIMIT ?',
+    [...params, scanLimit])
+    if (candidates.length === scanLimit) fail(422, 'Acota la búsqueda con filtros avanzados para reducir los registros que debe revisar.')
+    const matches = candidates.map(unpack).filter(item => fuzzyMatch(item, query))
+    total = matches.length
+    page = Math.min(requestedPage, Math.ceil(total / pageSize) || 1)
+    rows = matches.slice((page - 1) * pageSize, page * pageSize)
+  } else {
+    const [countRows] = await pool.execute('SELECT COUNT(*) AS total FROM qa_evidence'
+      + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''), params)
+    total = Number(countRows[0].total)
+    page = Math.min(requestedPage, Math.ceil(total / pageSize) || 1)
+    const [items] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence'
+      + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '')
+      + ' ORDER BY created DESC,id DESC LIMIT ? OFFSET ?', [...params, pageSize, (page - 1) * pageSize])
+    rows = items.map(unpack)
+  }
   await audit(pool, req.user.id, 'evidence.search')
-  res.json({ total: rows.length, items: rows.slice((page - 1) * 24, page * 24) })
+  res.json({ total, page, pageSize, items: rows })
 })
 
 app.get('/api/evidences/:id', async (req, res) => {
@@ -1263,11 +1336,16 @@ app.get('/api/reports', async (req, res) => {
   if (typeof q === 'string' && q.trim()) { conditions.push('LOCATE(?,name)>0'); args.push(q.trim()) }
   if (['xlsx', 'docx'].includes(format)) { conditions.push('format=?'); args.push(format) }
   if (['caseId', 'type', 'date'].includes(group)) { conditions.push('group_by=?'); args.push(group) }
-  if (dateOK(from)) { conditions.push('DATE(created)>=?'); args.push(from) }
-  if (dateOK(to)) { conditions.push('DATE(created)<=?'); args.push(to) }
+  if (dateOK(from)) { conditions.push('created>=?'); args.push(from + ' 00:00:00') }
+  if (dateOK(to)) { conditions.push('created<DATE_ADD(?,INTERVAL 1 DAY)'); args.push(to) }
+  const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : ''
+  const [[count]] = await pool.execute('SELECT COUNT(*) AS total FROM qa_reports' + where, args)
+  const total = Number(count.total)
+  const paging = pagination(req, total)
   const [rows] = await pool.execute('SELECT id,name,format,group_by,items,created FROM qa_reports'
-    + (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '') + ' ORDER BY created DESC,id LIMIT 200', args)
+    + where + ' ORDER BY created DESC,id DESC LIMIT ? OFFSET ?', [...args, paging.pageSize, paging.offset])
   await audit(pool, req.user.id, 'report.search')
+  setPaginationHeaders(res, paging, total)
   res.json(rows)
 })
 
@@ -1322,14 +1400,24 @@ app.post('/api/notifications/read', async (req, res) => {
 })
 
 app.get('/api/audit', admin, async (req, res) => {
-  const [rows] = await pool.execute('SELECT a.id,u.email,a.action,a.entity,a.created FROM qa_audit a LEFT JOIN qa_users u ON a.user_id=u.id ORDER BY a.id DESC LIMIT 200')
+  const [[count]] = await pool.query('SELECT COUNT(*) AS total FROM qa_audit')
+  const total = Number(count.total)
+  const paging = pagination(req, total)
+  const [rows] = await pool.execute('SELECT a.id,u.email,a.action,a.entity,a.created FROM qa_audit a LEFT JOIN qa_users u ON a.user_id=u.id ORDER BY a.id DESC LIMIT ? OFFSET ?',
+    [paging.pageSize, paging.offset])
   await audit(pool, req.user.id, 'audit.view')
+  setPaginationHeaders(res, paging, total)
   res.json(rows)
 })
 
 app.get('/api/users', admin, async (req, res) => {
-  const [rows] = await pool.execute('SELECT id,email,role,enabled FROM qa_users ORDER BY email')
+  const [[count]] = await pool.query('SELECT COUNT(*) AS total FROM qa_users')
+  const total = Number(count.total)
+  const paging = pagination(req, total)
+  const [rows] = await pool.execute('SELECT id,email,role,enabled FROM qa_users ORDER BY email LIMIT ? OFFSET ?',
+    [paging.pageSize, paging.offset])
   await audit(pool, req.user.id, 'user.list')
+  setPaginationHeaders(res, paging, total)
   res.json(rows)
 })
 

@@ -196,6 +196,13 @@ Para desarrollo sin Caddy, instala Node.js 24, ejecuta `npm ci`, conecta el MySQ
 - La auditoría registra accesos, búsquedas, consultas de imágenes, login y cierre de sesión, OCR, cambios de evidencias, reportes y usuarios. La actividad de negocio se registra en la misma transacción que las escrituras exitosas. La consulta periódica de notificaciones queda excluida del registro para evitar ruido.
 - La búsqueda parcial de folio y otros campos cifrados descifra en memoria el conjunto devuelto por los filtros SQL. Los reportes admiten hasta 100 evidencias y 28 MiB por archivo. Esta configuración apunta a un piloto con poco volumen y una instancia API. Para crecer, evalúa índices de búsqueda compatibles con cifrado, almacenamiento privado de objetos, una cola de reportes y una política de retención por proyecto.
 
+## Paginación y preparación para mayor volumen
+
+- Las evidencias se consultan por páginas SQL de 24 filas; el dashboard agrega métricas en MySQL y devuelve 24 ejecuciones. Reportes, auditoría, usuarios y registros de pruebas devuelven 50 filas por página. El cliente conserva la navegación y el API limita cada respuesta.
+- Las búsquedas libres de evidencias siguen necesitando descifrar candidatos para preservar la búsqueda parcial sobre campos protegidos. Para limitar RAM y CPU, el API procesa como máximo 5.000 candidatos por búsqueda; al superar ese umbral solicita acotar con filtros avanzados. Los reportes limitan de forma similar sus candidatos y no generan más de 100 evidencias por archivo.
+- La migración `006-high-volume-indexes` agrega índices para búsquedas por proyecto/ejecución y por laboratorio. Con `DB_INIT=1` se aplica al iniciar la API. En instalaciones con `DB_INIT=0`, aplica la migración con `node backend/migrate.js` antes de desplegar el backend.
+- Estos cambios reducen el trabajo y la memoria por respuesta, pero no certifican la aplicación para cualquier nivel de demanda. Las imágenes y reportes siguen cifrados dentro de MySQL; para escalar almacenamiento, respaldos y lectura de imágenes conviene migrarlos a almacenamiento privado de objetos. La presencia Online y el límite de generación de reportes también siguen siendo por instancia, así que una instalación con varias API requiere un almacén compartido como Redis y pruebas de carga con el volumen esperado.
+
 ## Costos y supuestos iniciales
 
 Tesseract se ejecuta en el servidor y no cobra por imagen ni envía documentos a una API de OCR. Presupuesta CPU para el procesamiento y revisión humana para fotos borrosas, tipografías difíciles o formatos POS nuevos. [Documentación de Tesseract](https://tesseract-ocr.github.io/tessdoc/)

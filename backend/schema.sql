@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS qa_evidence (
   status VARCHAR(40) NOT NULL, document_date DATE NULL,
   created DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3), revision INT NOT NULL DEFAULT 1,
   INDEX (project, cycle, case_id, variant, execution_code), INDEX (document_date), INDEX (created),
+  INDEX idx_qa_evidence_project_created (project, created),
   FOREIGN KEY (owner) REFERENCES qa_users(id)
 );
 CREATE TABLE IF NOT EXISTS qa_reports (

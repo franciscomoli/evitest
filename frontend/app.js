@@ -45,6 +45,7 @@ let filters = {}
 let reportFilters = {}
 let dashboardFilters = {}
 let dashboardPage = 1
+const listPages = { nonFunctional: 1, security: 1, reports: 1, audit: 1, users: 1 }
 let activeLab = ''
 let evidenceMatrixContext
 let selected = new Set()
@@ -72,7 +73,13 @@ async function api(path, options = {}) {
     const { error } = await response.json().catch(() => ({}))
     throw new Error(error || 'No se pudo completar la solicitud.')
   }
-  return response.status === 204 ? undefined : response.json()
+  if (response.status === 204) return undefined
+  const result = await response.json()
+  if (Array.isArray(result) && response.headers.has('X-Page')) {
+    return { items: result, page: Number(response.headers.get('X-Page')),
+      pageSize: Number(response.headers.get('X-Page-Size')), total: Number(response.headers.get('X-Total-Count')) }
+  }
+  return result
 }
 
 const data = form => Object.fromEntries(new FormData(form))
@@ -210,13 +217,27 @@ function table(head, rows, empty) {
     + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'
 }
 
+function pageControls(key, page, total, pageSize) {
+  const pages = Math.ceil(total / pageSize)
+  return pages > 1 ? '<div class="pagination"><button id="' + key + '-prev"' + (page <= 1 ? ' disabled' : '')
+    + '>Anterior</button><span>Página ' + page + ' de ' + pages + ' · ' + total + ' registros</span><button id="'
+    + key + '-next"' + (page >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : ''
+}
+
+function bindPageControls(key, stateKey, view) {
+  if ($('#' + key + '-prev')) $('#' + key + '-prev').onclick = () => { listPages[stateKey]--; load(view) }
+  if ($('#' + key + '-next')) $('#' + key + '-next').onclick = () => { listPages[stateKey]++; load(view) }
+}
+
 async function load(view = current) {
   const route = {
     dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage }),
     functional: '/functional-labs' + (activeLab ? '/' + activeLab : ''),
-    nonFunctional: '/test-records/non-functional', security: '/test-records/security',
+    nonFunctional: '/test-records/non-functional?' + query({ page: listPages.nonFunctional }),
+    security: '/test-records/security?' + query({ page: listPages.security }),
     evidences: '/evidences?' + query({ ...filters, page }),
-    reports: '/reports?' + query(reportFilters), audit: '/audit', users: '/users', templates: '/ocr-templates'
+    reports: '/reports?' + query({ ...reportFilters, page: listPages.reports }),
+    audit: '/audit?' + query({ page: listPages.audit }), users: '/users?' + query({ page: listPages.users }), templates: '/ocr-templates'
   }[view]
   if (!route || !Object.hasOwn(views, view)) {
     toast('Esta sección no está disponible. Recarga la página.', true)
@@ -258,7 +279,7 @@ function testRecordPayload(form, values) {
   return body
 }
 
-function renderTestRecords(section, title, { categories, items }) {
+function renderTestRecords(section, title, { categories, items, total, page, pageSize }) {
   const nonFunctional = section === 'non-functional'
   const rows = items.map((item, index) => '<tr><td>'
     + (nonFunctional ? '<button class="link" data-non-functional="' + escape(item.id) + '">' + escape(item.name) + '</button>' : escape(item.name))
@@ -272,7 +293,9 @@ function renderTestRecords(section, title, { categories, items }) {
     canEdit() ? '<button class="primary" id="new-test-record">Nueva prueba</button>' : '')
     + '<section class="panel">' + table(['Nombre', 'Proyecto', nonFunctional ? 'Herramienta' : 'Tipo',
       nonFunctional ? 'Estado' : 'Resultado', 'Fecha', 'Reporte'], rows,
-      'Todavía no hay pruebas registradas.') + '</section>'
+      'Todavía no hay pruebas registradas.') + pageControls('test-records', page, total, pageSize) + '</section>'
+  bindPageControls('test-records', section === 'non-functional' ? 'nonFunctional' : 'security',
+    section === 'non-functional' ? 'nonFunctional' : 'security')
   if (canEdit()) $('#new-test-record').onclick = () => testRecordDialog(section, categories)
   for (const button of $$('[data-non-functional]', main)) {
     button.onclick = act(() => openNonFunctionalRecord(button.dataset.nonFunctional))
@@ -362,6 +385,7 @@ function testRecordDialog(section, categories) {
     if (!form.isConnected) return
     closeDialog()
     toast('Prueba guardada.')
+    listPages[nonFunctional ? 'nonFunctional' : 'security'] = 1
     await load()
   }, $('#test-record-error'))
 }
@@ -819,7 +843,7 @@ async function projectReportDialog() {
   updateLabs()
 }
 
-function renderReports(items) {
+function renderReports({ items, total, page, pageSize }) {
   const rows = items.map(item => '<tr><td><strong>' + escape(item.name) + '</strong><small>' + stamp(item.created) + '</small></td><td>'
     + escape(item.format.toUpperCase()) + '</td><td>' + escape(groups[item.group_by]) + '</td><td>' + item.items + '</td><td><div class="actions">'
     + '<a class="button" href="' + reportLink(item.id) + '">Descargar</a>'
@@ -834,11 +858,13 @@ function renderReports(items) {
     + control('from', reportFilters.from, undefined, { label: 'Creado desde', type: 'date' })
     + control('to', reportFilters.to, undefined, { label: 'Creado hasta', type: 'date' })
     + '</div><div class="actions"><button type="submit">Buscar</button><button type="button" id="clear-reports">Limpiar</button></div></form></section>'
-    + '<section class="panel">' + table(['Reporte', 'Formato', 'Agrupación', 'Evidencias', 'Acciones'], rows, 'No se encontraron reportes.') + '</section>'
+    + '<section class="panel">' + table(['Reporte', 'Formato', 'Agrupación', 'Evidencias', 'Acciones'], rows, 'No se encontraron reportes.')
+    + pageControls('reports', page, total, pageSize) + '</section>'
+  bindPageControls('reports', 'reports', 'reports')
   const form = $('#report-filters')
   if (canEdit()) $('#project-report').onclick = act(projectReportDialog)
-  bind(form, () => { reportFilters = data(form); return load() })
-  $('#clear-reports').onclick = () => { reportFilters = {}; load() }
+  bind(form, () => { reportFilters = data(form); listPages.reports = 1; return load() })
+  $('#clear-reports').onclick = () => { reportFilters = {}; listPages.reports = 1; load() }
   for (const button of $$('[data-rename-report]')) button.onclick = () => renameReport(items.find(item => item.id === button.dataset.renameReport))
   for (const button of $$('[data-remove-report]')) button.onclick = () => confirmDelete('/reports/' + button.dataset.removeReport, 'Eliminar reporte')
 }
@@ -872,19 +898,23 @@ function confirmDelete(path, title, { message = 'Esta acción es permanente.', o
   })
 }
 
-function renderAudit(items) {
+function renderAudit({ items, total, page, pageSize }) {
   const rows = items.map(item => '<tr><td class="cell-nowrap">' + stamp(item.created) + '</td><td>' + escape(item.email || '—') + '</td><td>'
     + escape(item.action) + '</td><td>' + escape(item.entity || '—') + '</td></tr>')
   main.innerHTML = heading('Auditoría', 'Revisa la actividad de los usuarios y los cambios en el espacio QA.')
-    + '<section class="panel">' + table(['Fecha', 'Usuario', 'Acción', 'Identificador'], rows, 'Aún no hay actividad.') + '</section>'
+    + '<section class="panel">' + table(['Fecha', 'Usuario', 'Acción', 'Identificador'], rows, 'Aún no hay actividad.')
+    + pageControls('audit', page, total, pageSize) + '</section>'
+  bindPageControls('audit', 'audit', 'audit')
 }
 
-function renderUsers(items) {
+function renderUsers({ items, total, page, pageSize }) {
   const rows = items.map(item => '<tr><td>' + escape(item.email) + '</td><td>' + escape(roles[item.role]) + '</td><td>'
     + pill(item.enabled ? 'Activa' : 'Deshabilitada') + '</td><td>'
     + (item.id === user.id ? 'Tu cuenta' : '<button data-account="' + item.id + '">Administrar</button>') + '</td></tr>')
   main.innerHTML = heading('Usuarios', 'Gestiona los accesos y permisos del espacio QA.', '<button class="primary" id="add-user">' + icon('plus') + 'Nuevo usuario</button>')
-    + '<section class="panel">' + table(['Correo', 'Rol', 'Cuenta', 'Acciones'], rows, 'No hay usuarios.') + '</section>'
+    + '<section class="panel">' + table(['Correo', 'Rol', 'Cuenta', 'Acciones'], rows, 'No hay usuarios.')
+    + pageControls('users', page, total, pageSize) + '</section>'
+  bindPageControls('users', 'users', 'users')
   $('#add-user').onclick = () => accountDialog()
   for (const button of $$('[data-account]')) button.onclick = () => accountDialog(items.find(item => item.id === button.dataset.account))
 }
@@ -906,6 +936,7 @@ function accountDialog(item) {
     await api(item ? '/users/' + item.id : '/users', { method: item ? 'PATCH' : 'POST', data: values })
     closeDialog()
     toast('Usuario guardado.')
+    if (!item) listPages.users = 1
     load()
   }, $('#account-error'))
 }
