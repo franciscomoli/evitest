@@ -5,8 +5,9 @@ import * as projectsExecutions from './migrations/001-projects-executions.js'
 import * as mobileCaptures from './migrations/002-mobile-captures.js'
 import * as executionLabs from './migrations/003-execution-labs.js'
 import * as nonFunctionalDetail from './migrations/004-non-functional-detail.js'
+import * as functionalCaseContext from './migrations/005-functional-case-context.js'
 
-const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail]
+const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail, functionalCaseContext]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()

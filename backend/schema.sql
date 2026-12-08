@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS qa_functional_cases (
   name VARCHAR(120) NOT NULL,
   steps TEXT NOT NULL,
   expected TEXT NOT NULL,
+  business_function VARCHAR(160) NOT NULL DEFAULT '',
+  email_template VARCHAR(160) NOT NULL DEFAULT '',
+  channel VARCHAR(120) NOT NULL DEFAULT '',
   UNIQUE (lab_id, case_id, variant),
   FOREIGN KEY (lab_id) REFERENCES qa_functional_labs(id)
 );

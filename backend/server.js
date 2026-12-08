@@ -742,7 +742,9 @@ app.get('/api/functional-labs/:id', async (req, res) => {
   const lab = await functionalLab(req.params.id)
   const [[jira]] = await pool.execute('SELECT url FROM qa_functional_lab_jira WHERE lab_id=?', [lab.id])
   const [cases] = await pool.execute(`${matrixCaseResults(true)}
-    SELECT c.id,c.case_id AS caseId,c.variant,c.name,c.steps,c.expected,j.url AS jiraTicketUrl,r.evidenceCount,r.outcome
+    SELECT c.id,c.case_id AS caseId,c.variant,c.name,c.steps,c.expected,
+      c.business_function AS businessFunction,c.email_template AS emailTemplate,c.channel,
+      j.url AS jiraTicketUrl,r.evidenceCount,r.outcome
     FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
     LEFT JOIN qa_functional_case_jira j ON j.case_id=c.id
     ORDER BY c.case_id,c.variant`, [lab.id])
@@ -832,14 +834,18 @@ app.delete('/api/functional-labs/:id', edit, async (req, res) => {
 })
 
 app.post('/api/functional-labs/:id/cases', edit, async (req, res) => {
-  const { caseId, variant = '', name, steps = '', expected = '', jiraTicketUrl } = req.body ?? {}
+  const { caseId, variant = '', name, steps = '', expected = '', businessFunction = '', emailTemplate = '', channel = '', jiraTicketUrl } = req.body ?? {}
   const id = randomUUID()
   const values = [matrixText(caseId, 'ID de caso', 120, true), matrixText(variant, 'Variante'),
-    matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000), matrixText(expected, 'Resultado esperado', 4000)]
+    matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000), matrixText(expected, 'Resultado esperado', 4000),
+    matrixText(businessFunction, 'Función de negocio', 160), matrixText(emailTemplate, 'Template de correo', 160),
+    matrixText(channel, 'Canal', 120)]
   const jira = externalLink(jiraTicketUrl, 'la URL del ticket en Jira')
   await matrixChange(async db => {
     const lab = await functionalLab(req.params.id, db)
-    await db.execute('INSERT INTO qa_functional_cases (id,lab_id,case_id,variant,name,steps,expected) VALUES (?,?,?,?,?,?,?)', [id, lab.id, ...values])
+    await db.execute(`INSERT INTO qa_functional_cases
+      (id,lab_id,case_id,variant,name,steps,expected,business_function,email_template,channel) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [id, lab.id, ...values])
     await associateCase(db, lab, id, values[0], values[1])
     if (jira) await saveJiraLink(db, 'case', id, jira)
     await audit(db, req.user.id, 'functional.case.create', id)
@@ -850,21 +856,26 @@ app.post('/api/functional-labs/:id/cases', edit, async (req, res) => {
 app.put('/api/functional-labs/:id/cases/:case', edit, async (req, res) => {
   const id = req.params.case
   if (!uuid(id)) fail(404, 'Caso no encontrado.')
-  const { caseId, variant, name, steps = '', expected = '', jiraTicketUrl } = req.body ?? {}
+  const { caseId, variant, name, steps = '', expected = '', businessFunction, emailTemplate, channel, jiraTicketUrl } = req.body ?? {}
   const values = [matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000),
     matrixText(expected, 'Resultado esperado', 4000)]
   const jira = externalLink(jiraTicketUrl, 'la URL del ticket en Jira')
   await matrixChange(async db => {
     const lab = await functionalLab(req.params.id, db)
-    const [[item]] = await db.execute('SELECT case_id AS caseId,variant FROM qa_functional_cases WHERE id=? AND lab_id=? FOR UPDATE', [id, lab.id])
+    const [[item]] = await db.execute(`SELECT case_id AS caseId,variant,business_function AS businessFunction,
+      email_template AS emailTemplate,channel FROM qa_functional_cases WHERE id=? AND lab_id=? FOR UPDATE`, [id, lab.id])
     if (!item) fail(404, 'Caso no encontrado.')
     const nextCase = caseId === undefined ? item.caseId : matrixText(caseId, 'ID de caso', 120, true)
     const nextVariant = variant === undefined ? item.variant : matrixText(variant, 'Variante')
+    const nextBusinessFunction = businessFunction === undefined ? item.businessFunction : matrixText(businessFunction, 'Función de negocio', 160)
+    const nextEmailTemplate = emailTemplate === undefined ? item.emailTemplate : matrixText(emailTemplate, 'Template de correo', 160)
+    const nextChannel = channel === undefined ? item.channel : matrixText(channel, 'Canal', 120)
     if ((nextCase !== item.caseId || nextVariant !== item.variant) && await hasMatrixEvidence(db, id)) {
       fail(409, 'El ID de caso y la variante identifican las evidencias vinculadas.')
     }
-    await db.execute('UPDATE qa_functional_cases SET name=?,steps=?,expected=?,case_id=?,variant=? WHERE id=? AND lab_id=?',
-      [...values, nextCase, nextVariant, id, lab.id])
+    await db.execute(`UPDATE qa_functional_cases SET name=?,steps=?,expected=?,case_id=?,variant=?,
+      business_function=?,email_template=?,channel=? WHERE id=? AND lab_id=?`,
+    [...values, nextCase, nextVariant, nextBusinessFunction, nextEmailTemplate, nextChannel, id, lab.id])
     await associateCase(db, lab, id, nextCase, nextVariant)
     if (jiraTicketUrl !== undefined) await saveJiraLink(db, 'case', id, jira)
     await audit(db, req.user.id, 'functional.case.update', id)

@@ -171,6 +171,7 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const lab = { project: 'Proyecto de matriz', cycle: 'Laboratorio POS', allureUrl: 'https://example.test/allure/',
     jiraProjectUrl: 'https://jira.example.test/projects/POS' }
   const matrixCase = { caseId: 'TC-001', name: 'Venta', steps: 'Pagar', expected: 'Boleta emitida',
+    businessFunction: 'Acumulación de puntos', emailTemplate: 'Confirmación de compra', channel: 'POS',
     jiraTicketUrl: 'https://jira.example.test/browse/POS-1' }
   await viewer('/functional-labs', 403, { method: 'POST', data: lab })
   await editor('/functional-labs', 400, { method: 'POST', data: { ...lab, allureUrl: 'javascript:alert(1)' } })
@@ -190,12 +191,18 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   await editor(path, 200, { method: 'PUT', data: lab })
   await editor(path + '/cases', 400, { method: 'POST', data: { ...matrixCase, jiraTicketUrl: 'javascript:alert(1)' } })
   const { id: caseId } = await (await editor(path + '/cases', 201, { method: 'POST', data: matrixCase })).json()
+  const createdCase = (await (await viewer(path)).json()).cases[0]
+  assert.deepEqual([createdCase.businessFunction, createdCase.emailTemplate, createdCase.channel],
+    ['Acumulación de puntos', 'Confirmación de compra', 'POS'])
   assert.deepEqual(await progress(), [1, 0, 0, 1])
   await editor(path + '/cases', 409, { method: 'POST', data: matrixCase })
   const updatedTicket = 'https://jira.example.test/browse/POS-2'
   await editor(path + '/cases/' + caseId, 200, {
     method: 'PUT', data: { ...matrixCase, name: 'Venta aprobada', jiraTicketUrl: updatedTicket }
   })
+  const editedCase = (await (await viewer(path)).json()).cases[0]
+  assert.deepEqual([editedCase.businessFunction, editedCase.emailTemplate, editedCase.channel],
+    ['Acumulación de puntos', 'Confirmación de compra', 'POS'])
   for (const [variant, result, status] of [
     ['', 'Aprobado', 'Confirmada'], ['', 'Fallido', 'Pendiente'], ['Otra', 'Aprobado', 'Confirmada']
   ]) {

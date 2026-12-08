@@ -157,9 +157,21 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#matrix-create-case')
   await type('#case-form [name=caseId]', 'TC-DESDE-EVIDENCIA')
   await type('#case-form [name=name]', 'Caso creado desde Evidencias')
+  await type('#case-form [name=businessFunction]', 'Compra con puntos')
+  await type('#case-form [name=emailTemplate]', 'Confirmación POS')
+  await type('#case-form [name=channel]', 'Web')
   await click('#case-form button.primary')
   await shown('#evidence-form')
   assert.equal(await evaluate('return document.querySelector("#evidence-form [name=caseId]").value'), 'TC-DESDE-EVIDENCIA')
+  await click('#close-dialog')
+  await click('[data-view=functional]')
+  await shown('[data-case-edit]')
+  await evaluate(`const row = [...document.querySelectorAll('main tbody tr')]
+    .find(item => item.textContent.includes('TC-DESDE-EVIDENCIA'));
+    row?.querySelector('[data-case-edit]')?.click();`)
+  assert.deepEqual(await evaluate(`const form = document.querySelector('#case-form');
+    return [form.elements.businessFunction.value, form.elements.emailTemplate.value, form.elements.channel.value];`),
+  ['Compra con puntos', 'Confirmación POS', 'Web'])
   await click('#close-dialog')
   await click('[data-view=reports]')
   await shown('#project-report')

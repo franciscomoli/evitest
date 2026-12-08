@@ -641,14 +641,21 @@ async function chooseMatrixCase() {
 
 function caseDialog(lab, item, onCreate) {
   if (!canEdit()) {
-    openDialog(item.name, '<div class="dialog-body"><h3>Pasos</h3><p class="case-text">' + escape(item.steps || '—')
-      + '</p><h3>Resultado esperado</h3><p class="case-text">' + escape(item.expected || '—') + '</p>'
+    openDialog(item.name, '<div class="dialog-body grid">'
+      + '<p><strong>Función de negocio</strong><br>' + escape(item.businessFunction || '—') + '</p>'
+      + '<p><strong>Template de correo</strong><br>' + escape(item.emailTemplate || '—') + '</p>'
+      + '<p><strong>Canal</strong><br>' + escape(item.channel || '—') + '</p>'
+      + '<div class="full"><h3>Pasos</h3><p class="case-text">' + escape(item.steps || '—') + '</p></div>'
+      + '<div class="full"><h3>Resultado esperado</h3><p class="case-text">' + escape(item.expected || '—') + '</p></div>'
       + jiraTicketAnchor(item.jiraTicketUrl) + '</div>', true)
     return
   }
   openDialog(item ? 'Editar caso' : 'Agregar caso', '<form class="dialog-body grid" id="case-form">'
     + control('caseId', item?.caseId, undefined, { required: true }) + control('variant', item?.variant)
     + control('name', item?.name, undefined, { label: 'Nombre del caso', required: true, full: true })
+    + control('businessFunction', item?.businessFunction, undefined, { label: 'Función de negocio' })
+    + control('emailTemplate', item?.emailTemplate, undefined, { label: 'Template de correo' })
+    + control('channel', item?.channel, undefined, { label: 'Canal' })
     + jiraControl('jiraTicketUrl', item?.jiraTicketUrl, 'URL del ticket en Jira')
     + control('steps', item?.steps, undefined, { label: 'Pasos', type: 'textarea', full: true })
     + control('expected', item?.expected, undefined, { label: 'Resultado esperado', type: 'textarea', full: true })
