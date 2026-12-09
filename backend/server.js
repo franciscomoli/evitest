@@ -614,7 +614,7 @@ app.post('/api/mobile/ocr-preview', imageOCRThrottle, ocrUpload, async (req, res
 })
 
 app.get('/api/dashboard', async (req, res) => {
-  const { project, projectId, labId, from, to } = req.query
+  const { project, projectId, labId, from, to, metric = '' } = req.query
   if ((from && !dateOK(from)) || (to && !dateOK(to)) || (from && to && from > to)) {
     fail(400, 'Revisa el rango de fechas.')
   }
@@ -639,7 +639,10 @@ app.get('/api/dashboard', async (req, res) => {
   const [projects] = await pool.query('SELECT id,name FROM qa_projects ORDER BY name')
   const [labs] = await pool.query('SELECT id,project_id AS projectId,cycle FROM qa_functional_labs ORDER BY project,cycle')
   const matrixScope = scopeWhere({ project_id: 'l.project_id', project: 'l.project', lab: 'l.id' })
-  const [[matrix]] = await pool.execute(`SELECT COUNT(*) AS total
+  const [[matrix]] = await pool.execute(`SELECT COUNT(*) AS total,
+      COUNT(CASE WHEN NOT EXISTS (
+        SELECT 1 FROM qa_executions x JOIN qa_evidence e ON e.execution_id=x.id
+        WHERE x.matrix_case_id=c.id) THEN 1 END) AS pendingCases
     FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
     ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}`, scopeParams)
   const grouped = `SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,
@@ -654,20 +657,28 @@ app.get('/api/dashboard', async (req, res) => {
       ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
       GROUP BY e.execution_id,e.project,e.cycle,e.case_id,e.variant,e.execution_code,
         x.project_id,x.lab_id,x.matrix_case_id,x.executed_at,x.result`
-  const [caseRows] = await pool.execute(`SELECT COUNT(*) AS total FROM (
-      SELECT COALESCE(x.project_id,e.project) AS projectKey,COALESCE(x.lab_id,e.cycle) AS labKey,e.case_id
+  const [[caseMetrics]] = await pool.execute(`SELECT
+      COUNT(DISTINCT CASE WHEN x.matrix_case_id IS NOT NULL THEN CONCAT('m:',x.matrix_case_id)
+        ELSE CONCAT('e:',JSON_ARRAY(COALESCE(x.project_id,e.project),COALESCE(x.lab_id,e.cycle),e.case_id,e.variant)) END) AS casesWithEvidence,
+      COUNT(DISTINCT CASE WHEN x.matrix_case_id IS NULL
+        THEN CONCAT('e:',JSON_ARRAY(COALESCE(x.project_id,e.project),COALESCE(x.lab_id,e.cycle),e.case_id,e.variant)) END) AS standaloneCases
       FROM qa_evidence e LEFT JOIN qa_executions x ON x.id=e.execution_id
-      ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
-      GROUP BY projectKey,labKey,e.case_id) cases`, params)
+      ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}`, params)
   const pageSize = 24
   const requestedPage = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1))
-  const loadPage = page => pool.execute(`SELECT grouped_executions.*,
+  const caseMetricKeys = ['totalCases', 'plannedCases', 'cases', 'pendingCases']
+  const executionFilters = {
+    executions: '', inReview: 'WHERE inReview=1', approved: "WHERE result='Aprobado'", failed: "WHERE result='Fallido'",
+    blocked: "WHERE result='Bloqueado'", mixed: "WHERE result='Mixto'"
+  }
+  const filteredGrouped = executionFilters[metric] !== undefined ? `SELECT * FROM (${grouped}) base ${executionFilters[metric]}` : grouped
+  const loadPage = (page, source = filteredGrouped) => pool.execute(`SELECT grouped_executions.*,
       COUNT(*) OVER() AS total,SUM(evidenceCount) OVER() AS totalEvidenceCount,
       SUM(inReview) OVER() AS totalInReview,
       SUM(result='Aprobado') OVER() AS approved,SUM(result='Fallido') OVER() AS failed,
       SUM(result='Pendiente') OVER() AS pending,SUM(result='Bloqueado') OVER() AS blocked,
       SUM(result='Mixto') OVER() AS mixed
-      FROM (${grouped}) grouped_executions
+      FROM (${source}) grouped_executions
       ORDER BY lastDate DESC,executionId DESC,caseId DESC LIMIT ? OFFSET ?`,
   [...params, pageSize, (page - 1) * pageSize])
   let page = requestedPage
@@ -678,18 +689,49 @@ app.get('/api/dashboard', async (req, res) => {
     page = Math.min(page, pageCount)
     ;[rows] = page === 1 ? [firstPage] : await loadPage(page)
   }
-  const summary = rows[0] ?? {}
+  const [[summary]] = await pool.execute(`SELECT COUNT(*) AS total,SUM(evidenceCount) AS totalEvidenceCount,
+      SUM(inReview) AS totalInReview,SUM(result='Aprobado') AS approved,SUM(result='Fallido') AS failed,
+      SUM(result='Bloqueado') AS blocked,SUM(result='Mixto') AS mixed
+      FROM (${grouped}) dashboard_summary`, params)
   const resultCounts = Object.fromEntries(results.map(result => [result, 0]))
   resultCounts.Mixto = Number(summary.mixed || 0)
   resultCounts.Aprobado = Number(summary.approved || 0)
   resultCounts.Fallido = Number(summary.failed || 0)
-  resultCounts.Pendiente = Number(summary.pending || 0)
+  resultCounts.Pendiente = Number(matrix.pendingCases)
   resultCounts.Bloqueado = Number(summary.blocked || 0)
   const evidenceCount = Number(summary.totalEvidenceCount || 0)
-  res.json({ projects: projects.map(row => row.name), projectOptions: projects, labs, totalCases: evidenceCount + Number(matrix.total),
+  if (caseMetricKeys.includes(metric)) {
+    const predicates = [...matrixScope]
+    const values = [...scopeParams]
+    if (metric === 'cases') predicates.push('r.evidenceCount>0')
+    if (metric === 'pendingCases') predicates.push('r.evidenceCount=0')
+    const where = predicates.length ? 'WHERE ' + predicates.join(' AND ') : ''
+    const queryCases = offset => pool.execute(`${matrixCaseResults()}
+      SELECT c.case_id AS caseId,c.variant,c.name,l.project,l.cycle,r.evidenceCount,r.outcome,
+        COUNT(*) OVER() AS total
+      FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
+      JOIN qa_functional_labs l ON l.id=c.lab_id ${where}
+      ORDER BY l.project,l.cycle,c.case_id,c.variant LIMIT ? OFFSET ?`, [...values, pageSize, offset])
+    let casePage = requestedPage
+    let [items] = await queryCases((casePage - 1) * pageSize)
+    if (!items.length && casePage > 1) {
+      const [[countRow]] = await pool.execute(`${matrixCaseResults()}
+        SELECT COUNT(*) AS total FROM case_results r JOIN qa_functional_labs l ON l.id=r.lab_id ${where}`, values)
+      casePage = Math.max(1, Math.ceil(Number(countRow.total) / pageSize))
+      ;[items] = await queryCases((casePage - 1) * pageSize)
+    }
+    res.json({ projects: projects.map(row => row.name), projectOptions: projects, labs,
+      totalCases: Number(matrix.total) + Number(caseMetrics.standaloneCases), plannedCases: Number(matrix.total),
+      evidenceCount, cases: Number(caseMetrics.casesWithEvidence), total: Number(summary.total || 0), detailTotal: Number(items[0]?.total || 0),
+      inReview: Number(summary.totalInReview || 0), resultCounts, page: casePage, metric,
+      items: items.map(({ total: _total, ...item }) => ({ ...item, evidenceCount: Number(item.evidenceCount) })) })
+    return
+  }
+  res.json({ projects: projects.map(row => row.name), projectOptions: projects, labs,
+    totalCases: Number(matrix.total) + Number(caseMetrics.standaloneCases),
     plannedCases: Number(matrix.total), evidenceCount,
-    cases: Number(caseRows[0].total), total: Number(summary.total || 0), inReview: Number(summary.totalInReview || 0), resultCounts,
-    page, items: rows.map(({ total: _total, totalEvidenceCount: _evidenceCount, totalInReview: _inReview,
+    cases: Number(caseMetrics.casesWithEvidence), total: Number(summary.total || 0), inReview: Number(summary.totalInReview || 0), resultCounts,
+    page, metric, detailTotal: Number(rows[0]?.total || 0), items: rows.map(({ total: _total, totalEvidenceCount: _evidenceCount, totalInReview: _inReview,
       approved: _approved, failed: _failed, pending: _pending, blocked: _blocked, mixed: _mixed, ...row }) => ({
       ...row, evidenceCount: Number(row.evidenceCount), inReview: Boolean(row.inReview),
       results: row.resultValues ? row.resultValues.split(',') : [] })) })

@@ -45,6 +45,7 @@ let filters = {}
 let reportFilters = {}
 let dashboardFilters = {}
 let dashboardPage = 1
+let dashboardMetric = ''
 const listPages = { nonFunctional: 1, security: 1, reports: 1, audit: 1, users: 1 }
 let activeLab = ''
 let evidenceMatrixContext
@@ -231,7 +232,7 @@ function bindPageControls(key, stateKey, view) {
 
 async function load(view = current) {
   const route = {
-    dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage }),
+    dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage, metric: dashboardMetric }),
     functional: '/functional-labs' + (activeLab ? '/' + activeLab : ''),
     nonFunctional: '/test-records/non-functional?' + query({ page: listPages.nonFunctional }),
     security: '/test-records/security?' + query({ page: listPages.security }),
@@ -399,21 +400,27 @@ function showExecution({ project, cycle, caseId, variant, execution, executionId
   return load('evidences')
 }
 
-function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evidenceCount, cases, total, inReview, resultCounts, page: shownPage, items }) {
+function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evidenceCount, cases, total, detailTotal = total, inReview, resultCounts, page: shownPage, items, metric = '' }) {
   dashboardPage = shownPage
   const stats = [['Casos totales', totalCases], ['Casos en matrices', plannedCases], ['Evidencias', evidenceCount],
     ['Casos con evidencia', cases], ['Ejecuciones', total], ['En revisión', inReview],
     ['Aprobadas', resultCounts.Aprobado], ['Fallidas', resultCounts.Fallido],
     ['Bloqueadas', resultCounts.Bloqueado], ['Pendientes de resultado', resultCounts.Pendiente], ['Resultados mixtos', resultCounts.Mixto]]
-  const rows = items.map((item, i) => '<tr><td class="cell-nowrap" data-label="Caso"><button class="link" data-execution="' + i + '">'
+  const metricKeys = ['totalCases','plannedCases','evidenceCount','cases','executions','inReview','approved','failed','blocked','pendingCases','mixed']
+  const canDrilldown = !metric && !Object.values(dashboardFilters).some(Boolean)
+  const caseMode = ['totalCases', 'plannedCases', 'cases', 'pendingCases'].includes(metric)
+  const rows = items.map((item, i) => caseMode
+    ? '<tr><td data-label="Caso">' + escape(item.caseId) + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
+      + '<td data-label="Nombre">' + escape(item.name || '—') + '</td><td data-label="Proyecto / Laboratorio">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
+      + '<td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + item.evidenceCount + '</td></tr>'
+    : '<tr><td class="cell-nowrap" data-label="Caso"><button class="link" data-execution="' + i + '">'
     + escape(item.caseId) + '</button>' + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
     + '<td data-label="Proyecto">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
     + '<td data-label="Ejecución">' + escape(item.execution) + '</td><td data-label="Fecha">' + escape(item.lastDate || '—') + '</td>'
     + '<td data-label="Resultado"><div class="stat-pills">' + item.results.map(result => pill(result)).join('') + '</div></td>'
     + '<td data-label="Revisión">' + pill(item.inReview ? 'En revisión' : 'Confirmada') + '</td>'
     + '<td data-label="Evidencias">' + item.evidenceCount + '</td></tr>')
-  const pages = Math.ceil(total / 24)
-  const project = projectOptions.find(item => item.id === dashboardFilters.projectId)
+  const pages = Math.ceil(detailTotal / 24)
   main.innerHTML = heading('Dashboard', 'Resultados de las ejecuciones registradas en Evidencias.')
     + '<section class="panel"><form id="dashboard-filters" class="filter-bar">'
     + control('projectId', dashboardFilters.projectId || '', {
@@ -422,16 +429,20 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evide
     + control('labId', '', { '': 'Todos los laboratorios' }, { label: 'Laboratorio' })
     + control('from', dashboardFilters.from, undefined, { label: 'Desde', type: 'date' })
     + control('to', dashboardFilters.to, undefined, { label: 'Hasta', type: 'date' })
-    + '<div class="actions"><button class="primary">Filtrar</button><button type="button" id="dashboard-reset">Limpiar</button>'
-    + (project && canEdit() ? '<button type="button" id="dashboard-rename-project">Renombrar proyecto</button>' : '') + '</div></form>'
-    + '<p class="helper">Casos totales suma los registros de Evidencias y los casos creados en las matrices. Las fechas filtran las evidencias.</p></section>'
-    + '<dl class="dashboard-stats">' + stats.map(([label, value]) => '<div class="panel"><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>'
-    + '<section class="panel"><h2>Ejecuciones</h2>'
-    + table(['Caso', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión', 'Evidencias'], rows, 'No hay ejecuciones para estos filtros.')
+    + '<div class="actions"><button class="primary">Filtrar</button><button type="button" id="dashboard-reset">Limpiar</button></div></form>'
+    + '<p class="helper">Casos totales cuenta los casos de matriz y los casos con evidencia que no están asociados a una matriz. Casos con evidencia cuenta casos únicos con al menos una evidencia. Pendientes de resultado cuenta los casos de matriz sin evidencia. Las fechas filtran las evidencias.</p></section>'
+    + '<dl class="dashboard-stats">' + stats.map(([label, value], i) => '<div class="panel' + (metric === metricKeys[i] ? ' selected' : '') + '"><dt>'
+      + (canDrilldown ? '<button class="dashboard-stat" data-metric="' + metricKeys[i] + '">' + label + '</button>' : '<span class="dashboard-stat">' + label + '</span>')
+      + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>'
+    + '<section class="panel"><div class="section-heading"><h2>' + (metric ? stats[metricKeys.indexOf(metric)]?.[0] || 'Detalle' : 'Ejecuciones') + '</h2>'
+    + (metric ? '<button type="button" id="dashboard-clear-metric">Volver a ejecuciones</button>' : '') + '</div>'
+    + table(caseMode ? ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Estado', 'Evidencias'] : ['Caso', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión', 'Evidencias'], rows, 'No hay registros para estos filtros.')
     + (pages > 1 ? '<div class="actions pagination"><button id="dashboard-prev"' + (shownPage === 1 ? ' disabled' : '')
-      + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + '</span><button id="dashboard-next"'
+      + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + ' · ' + detailTotal + ' registros</span><button id="dashboard-next"'
       + (shownPage >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
   const form = $('#dashboard-filters')
+  for (const button of $$('[data-metric]')) button.onclick = () => { dashboardMetric = button.dataset.metric; dashboardPage = 1; load() }
+  if ($('#dashboard-clear-metric')) $('#dashboard-clear-metric').onclick = () => { dashboardMetric = ''; dashboardPage = 1; load() }
   const updateLabs = selected => {
     const projectId = form.elements.projectId.value
     const matches = projectId ? labs.filter(lab => lab.projectId === projectId) : labs
@@ -446,11 +457,11 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evide
     const values = data(form)
     if (values.from && values.to && values.from > values.to) throw new Error('Revisa el rango de fechas.')
     dashboardFilters = values
+    dashboardMetric = ''
     dashboardPage = 1
     return load()
   })
-  $('#dashboard-reset').onclick = () => { dashboardFilters = {}; dashboardPage = 1; load() }
-  if ($('#dashboard-rename-project')) $('#dashboard-rename-project').onclick = () => projectDialog(project)
+  $('#dashboard-reset').onclick = () => { dashboardFilters = {}; dashboardMetric = ''; dashboardPage = 1; load() }
   if (pages > 1) {
     $('#dashboard-prev').onclick = () => { dashboardPage--; load() }
     $('#dashboard-next').onclick = () => { dashboardPage++; load() }
