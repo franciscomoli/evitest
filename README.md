@@ -2,6 +2,12 @@
 
 Aplicación web para registrar evidencias de pruebas POS desde un navegador, revisar los datos de documentos y descargar reportes QA.
 
+## Continuidad del desarrollo
+
+Para recuperar el contexto del producto en una conversación o sesión nueva, comienza por [AGENTS.md](AGENTS.md), [docs/DEVELOPMENT_CONTEXT.md](docs/DEVELOPMENT_CONTEXT.md) y [docs/DECISIONS.md](docs/DECISIONS.md). Estos documentos resumen arquitectura, reglas y evolución; el código, las migraciones y las pruebas siguen siendo la fuente de verdad. El historial detallado se conserva en los commits (`git log --oneline --decorate`).
+
+Al iniciar una conversación nueva, abre este repositorio y pide: **“Lee `AGENTS.md`, `docs/DEVELOPMENT_CONTEXT.md` y `docs/DECISIONS.md`; revisa la rama, el estado y los commits recientes, y resume el contexto vigente antes de modificar nada.”** Después indica el cambio concreto y el entorno (local, QA o iOS). Cuando una regla de producto cambie, solicita actualizar el registro de decisiones junto con la implementación. El repositorio conserva un resumen mantenible y el historial del código; no es una copia literal de cada mensaje de ChatGPT.
+
 ## Levantar el backend y el frontend en local
 
 Requisitos: Docker con Compose y el puerto local 8787 disponible. Si ya existe un archivo `.env`, conserva su clave `DATA_KEY`.

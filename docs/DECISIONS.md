@@ -1,0 +1,36 @@
+# Decisiones funcionales y técnicas
+
+Registro breve de decisiones que conviene preservar al continuar EviTest. Si una decisión cambia, anota la fecha, el motivo y el impacto, y actualiza `DEVELOPMENT_CONTEXT.md`.
+
+## Identidad de proyectos y laboratorios
+
+- Proyecto y laboratorio se referencian por IDs estables; el nombre es editable y no es una clave.
+- La intención de producto es que la identidad del laboratorio sea su ID, sin unicidad basada en el nombre. **Estado por verificar:** `backend/schema.sql` todavía declara `UNIQUE (project, cycle)`; no aceptar nombres duplicados dentro del mismo proyecto hasta resolverlo con una migración y actualizar asociaciones legacy.
+- Los nombres de proyecto actualmente son únicos en `qa_projects`; cambiar eso requeriría otra decisión y migración.
+- Renombrar no debe romper evidencias, matriz, ejecuciones ni métricas.
+
+## Estado de caso de matriz
+
+- Fallido: basta una evidencia Fallida.
+- Aprobado: existe al menos una evidencia y todas están Aprobadas y Confirmadas.
+- Pendiente: no hay evidencias o no se cumplen las condiciones anteriores.
+
+## Evidencias y OCR
+
+- Los documentos y archivos se descargan pasando por una ruta autenticada.
+- El original de una foto se conserva al editarla; una imagen filtrada se guarda como versión ajustada.
+- Los tipos de plantilla 1/2/3 representan extracción desde imagen, mapeo de texto OCR corregible y extracción por Regex.
+- Web e iOS comparten el OCR servido por backend para reducir diferencias entre resultados.
+
+## Dashboard y reportes
+
+- Proyecto seleccionado agrega todos sus laboratorios; laboratorio seleccionado restringe a ese laboratorio.
+- Los casos pendientes de resultado son aquellos sin evidencias.
+- Los indicadores del Dashboard hacen drill-down sin filtros; con filtros activos solo muestran métricas.
+- Reporte por proyecto/laboratorio resume ejecución y matriz por estado. Exportación desde Evidencias conserva el detalle de evidencias.
+
+## Presencia online e idioma
+
+- Presencia online es temporal, calculada desde actividad de sesiones en memoria y sin polling intensivo por usuario.
+- El idioma es preferencia persistente de cada usuario; las pantallas nuevas deben incluir traducciones y conservar su estado al navegar.
+- Los números recientes de SMS se guardan localmente en iOS (máximo tres) y no se envían a la base de datos.

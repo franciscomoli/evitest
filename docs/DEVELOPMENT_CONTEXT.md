@@ -1,0 +1,100 @@
+# Contexto de desarrollo de EviTest
+
+Este documento conserva el contexto útil del producto entre conversaciones. No es una especificación inmutable: verifica el código, `backend/schema.sql`, las migraciones y las pruebas antes de hacer cambios. Registra aquí las decisiones nuevas que afecten el comportamiento futuro.
+
+## Propósito
+
+EviTest gestiona pruebas QA, evidencias y ejecuciones POS. Una persona puede capturar evidencia desde la web o iOS, asociarla a un proyecto, laboratorio, caso y ejecución, revisar los datos extraídos y consultar el avance desde un computador. Los documentos y reportes se sirven autenticados.
+
+## Arquitectura
+
+- **Web:** SPA sin framework en `frontend/`; `app.js` controla navegación, peticiones, traducción y renderizado. `style.css` contiene el diseño responsive.
+- **API:** Node.js y Express en `backend/server.js`. MySQL/MariaDB se accede mediante `mysql2`; los cambios de esquema incrementales están en `backend/migrations/` y se coordinan desde `backend/migrate.js`.
+- **Entrega web:** Caddy sirve `frontend/` y reenvía `/api` a la API. Docker Compose levanta los servicios web, API y, para el entorno local demo, MySQL.
+- **iOS:** aplicación SwiftUI bajo `ios/`. Consulta `ios/README.md` para build, firma, conexión y captura móvil.
+- **Documentos y OCR:** `backend/documents.js` contiene extracción, normalización y creación de Excel/Word. El OCR web y móvil usa la API.
+- **Pruebas:** `tests/` incluye pruebas unitarias, API y navegador. Comandos en `package.json` y guía en `README.md`.
+
+## Modelo y reglas de negocio importantes
+
+- Un **Proyecto** tiene identidad propia y nombre editable. Su ID debe conservarse al renombrarlo.
+- Un **Laboratorio** pertenece a un proyecto y tiene ID propio. No uses el texto visible como identidad en API ni en la UI.
+- **Pendiente de reconciliar:** la intención de producto conversada fue identificar laboratorios por ID y permitir nombres repetidos; el esquema actual todavía declara `UNIQUE (project, cycle)` en `qa_functional_labs`. No asumas que dos laboratorios del mismo proyecto pueden compartir nombre hasta añadir y aplicar una migración que elimine esa restricción y revisar el flujo de asociación legacy.
+- Los nombres de proyecto tienen actualmente una restricción `UNIQUE` en `qa_projects`; confirmar antes de cambiar esa regla.
+- Un laboratorio contiene **Casos funcionales**. Las evidencias se vinculan al caso y a una ejecución; un caso puede tener varias evidencias.
+- Regla del estado de un caso de matriz: **Fallido** si al menos una evidencia está fallida; **Aprobado** únicamente si hay evidencia y todas están Aprobadas y Confirmadas; en los demás casos queda **Pendiente**. Los casos sin evidencia están pendientes.
+- El resultado de una ejecución puede diferir del estado de revisión de una evidencia. Mantén ambos conceptos separados.
+- En el Dashboard, el proyecto abarca todos sus laboratorios; al elegir laboratorio se acota a ese ID. Las tarjetas de resumen sirven como navegación a detalle cuando no hay filtros; con filtros aplicados son indicadores.
+- Los filtros de fechas del Dashboard aplican a evidencias. Los pendientes de resultado son casos de matriz con cero evidencias.
+- El flujo de Evidencias general permite seleccionar el contexto. Desde el detalle de una matriz, la nueva evidencia hereda proyecto, laboratorio y caso.
+
+## Flujos principales
+
+### Evidencias
+
+La bandeja permite buscar por caso, variante, nombre de evidencia y campos del documento, además de filtros avanzados. Las fotos, adjuntos y datos sensibles deben seguir el control de acceso y el cifrado del backend; no expongas rutas públicas directas a archivos.
+
+### Plantillas OCR
+
+- **Tipo 1:** aplica las reglas de plantilla desde la imagen.
+- **Tipo 2:** aplica el mapeo a partir del texto OCR que el usuario puede revisar y corregir.
+- **Tipo 3 · Regex:** extrae campos desde el texto OCR usando expresiones regulares.
+- La vista previa OCR web e iOS debe usar el mismo resultado del backend. Conserva el texto corregido al aplicar los tipos 2 y 3.
+- La mejora de contraste está activada por defecto en web e iOS; el usuario puede desactivarla para comparar.
+
+### Reportes
+
+- La exportación desde Evidencias genera un detalle de evidencias en Word o Excel y conserva sus controles de privacidad.
+- El reporte creado desde **Reporte por proyecto o laboratorio** es un resumen de ejecución: encabezado con proyecto, laboratorio y fecha; conteos por estado; y matriz de casos con estado y cantidad de evidencias.
+- Si el reporte cambia, conserva separados el resumen de ejecución y la exportación detallada de evidencias.
+
+### Usuarios, roles y auditoría
+
+- Roles existentes: Administrador, Editor QA y Lector. Las restricciones deben aplicarse tanto en UI como en API.
+- La presencia online es efímera y se mantiene en memoria; una sesión se considera activa durante la ventana de actividad definida por backend. El contador del menú y la columna online/offline para administradores reutilizan esa presencia.
+- El log en vivo de aplicación es opt-in desde Auditoría y debe apagarse al salir de esa vista. Las métricas de DB no deben ejecutar consultas pesadas por cada fila de auditoría.
+
+### Cliente iOS
+
+- Usa el mismo backend y respeta `PUBLIC_ORIGIN`. Consulta `ios/README.md` antes de tocar instalación o captura.
+- Los filtros de foto (invertir, sepia y limpiar fondo) producen una versión ajustada junto con el original.
+- Los últimos tres números SMS se guardan localmente en el iPhone, no en la base de datos.
+- La vista Proto muestra el contador online para administradores.
+
+## Historial de producto
+
+La conversación original empezó con el despliegue local de backend/web, la conexión iOS y el uso de `PUBLIC_ORIGIN` y `DATA_KEY`. Después el producto evolucionó en estas etapas; el historial Git conserva los cambios exactos por commit:
+
+1. Captura, búsqueda y revisión de evidencias POS; OCR de boletas; exportación Word/Excel; login, roles y auditoría.
+2. Matrices funcionales por proyecto/laboratorio, asociación de evidencias a casos y avance por Aprobado/Fallido/Pendiente.
+3. Dashboard con filtros de proyecto/laboratorio y métricas de ejecución; renombrado por IDs estables, fechas y drill-down de indicadores.
+4. Cliente iOS para capturas, reintentos, OCR compartido, plantillas por texto/regex, filtros de imagen, estado online y números SMS locales.
+5. Adjuntos PDF/DOCX con descargas autenticadas, administración/auditoría, log en vivo y métricas de almacenamiento.
+6. Preferencia de idioma por usuario; ajustes de traducción, búsqueda, presencia y reportes resumen por estado.
+
+Para ver los commits y sus detalles:
+
+```sh
+git log --oneline --decorate
+git log --oneline -- frontend/ backend/ ios/
+```
+
+## Entorno local y validación
+
+Desde la raíz, el flujo recomendado está en `README.md`. El comando habitual para levantar MySQL demo, API y web es:
+
+```sh
+docker compose --profile demo-db up --build -d --wait
+```
+
+No regeneres `DATA_KEY` para una base con datos cifrados, y no sustituyas valores reales de `PUBLIC_ORIGIN` sin consultar el entorno deseado. Los `.env` locales están excluidos de Git.
+
+Comandos definidos actualmente:
+
+```sh
+npm run check
+npm test
+npm run test:functional
+```
+
+La suite funcional requiere Docker. Antes de migrar o desplegar, verifica el entorno y los comandos documentados en el README; local, QA y producción no comparten automáticamente los datos.
