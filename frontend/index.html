@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#204634">
   <title>EviTest · Gestión de pruebas</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=ocr-templates">
-  <script type="module" src="/app.js?v=ocr-relative-position"></script>
+  <link rel="stylesheet" href="/style.css?v=lab-back-highlight">
+  <script type="module" src="/app.js?v=lab-back-highlight"></script>
 </head>
 <body>
   <div id="login" class="login" hidden>
@@ -30,7 +30,7 @@
         <button data-view="dashboard"><span data-icon="dashboard"></span>Dashboard</button>
         <button data-view="evidences"><span data-icon="grid"></span>Evidencias</button>
         <button data-view="functional"><span data-icon="functional"></span>Funcionales</button>
-        <button data-view="nonFunctional"><span data-icon="nonFunctional"></span>No Funcionales</button>
+        <button data-view="nonFunctional"><span data-icon="nonFunctional"></span><span data-nav-label="nonFunctional">No Funcionales</span></button>
         <button data-view="security"><span data-icon="shield"></span>Seguridad</button>
         <button data-view="reports"><span data-icon="report"></span>Reportes</button>
         <button data-view="templates" data-editor hidden><span data-icon="image"></span>Plantillas OCR</button>
@@ -38,8 +38,10 @@
         <button data-view="users" data-admin><span data-icon="users"></span>Usuarios</button>
       </nav>
       <div class="profile">
-        <span class="avatar" id="avatar"></span>
-        <span class="identity"><strong id="user-email"></strong><small id="user-role"></small></span>
+        <button class="profile-trigger" id="profile" type="button" aria-label="Mi cuenta">
+          <span class="avatar" id="avatar"></span>
+          <span class="identity"><strong id="user-email"></strong><small id="user-role"></small></span>
+        </button>
         <button class="icon-button" id="logout" title="Cerrar sesión" aria-label="Cerrar sesión" data-icon="logout"></button>
       </div>
     </aside>

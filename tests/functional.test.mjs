@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { before, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
+import { Document, Packer, Paragraph } from 'docx'
 import sharp from 'sharp'
 
 const origin = process.env.TEST_ORIGIN
@@ -139,14 +140,51 @@ test('las plantillas conservan su foto y ajustes y solo el administrador puede m
 test('un editor guarda y exporta una evidencia y el administrador puede eliminarla', async () => {
   const document = {
     name: 'Nota funcional', type: 'Nota de crédito', folio: '20458', originalFolio: '40971',
-    project: 'Pruebas funcionales', cycle: 'Regresión', caseId: 'TC-002', variant: 'P04-A',
+    project: 'Pruebas funcionales', cycle: 'Regresión', caseId: 'TC-0123', variant: 'P04-A',
     result: 'Aprobado', status: 'Confirmada'
   }
-  const response = await editor('/evidences', 201, { method: 'POST', data: upload('data', JSON.stringify(document), 'original') })
+  const evidenceUpload = upload('data', JSON.stringify(document), 'original')
+  const pdf = Buffer.from('%PDF-1.7\n evidencia PDF de prueba\n%%EOF')
+  evidenceUpload.append('attachment', new Blob([pdf], { type: 'application/pdf' }), 'respaldo.pdf')
+  const response = await editor('/evidences', 201, { method: 'POST', data: evidenceUpload })
   const { id } = await response.json()
   const path = '/evidences/' + id
-  const results = await (await editor('/evidences?' + new URLSearchParams({ q: '20458', project: document.project }))).json()
-  assert.ok(results.items.some(item => item.id === id))
+  const detail = await (await editor(path)).json()
+  assert.deepEqual([detail.attachment.fileName, detail.attachment.mimeType, detail.attachment.size],
+    ['respaldo.pdf', 'application/pdf', pdf.length])
+  const attachment = await editor(path + '/attachment')
+  assert.match(attachment.headers.get('content-disposition'), /attachment;.*respaldo\.pdf/)
+  assert.deepEqual(Buffer.from(await attachment.arrayBuffer()), pdf)
+  await client()(path + '/attachment', 401)
+  const word = await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('Documento de evidencia')] }] }))
+  const replaceAttachment = new FormData()
+  replaceAttachment.append('data', JSON.stringify(detail))
+  replaceAttachment.append('attachment', new Blob([word]), 'respaldo.docx')
+  await editor(path, 200, { method: 'PUT', data: replaceAttachment })
+  const wordDetails = await (await editor(path)).json()
+  assert.equal(wordDetails.attachment.fileName, 'respaldo.docx')
+  assert.deepEqual(Buffer.from(await (await editor(path + '/attachment')).arrayBuffer()), Buffer.from(word))
+  const invalidAttachment = upload('data', JSON.stringify(document), 'original')
+  invalidAttachment.append('attachment', new Blob([pdf]), 'malicioso.docm')
+  await editor('/evidences', 400, { method: 'POST', data: invalidAttachment })
+  const documentOnly = new FormData()
+  documentOnly.append('data', JSON.stringify({ ...document, caseId: 'TC-PDF-ONLY', name: 'Evidencia solo PDF' }))
+  documentOnly.append('attachment', new Blob([pdf], { type: 'application/pdf' }), 'solo-documento.pdf')
+  const { id: documentOnlyId } = await (await editor('/evidences', 201, { method: 'POST', data: documentOnly })).json()
+  const documentOnlyPath = '/evidences/' + documentOnlyId
+  const documentOnlyDetails = await (await viewer(documentOnlyPath)).json()
+  assert.equal(documentOnlyDetails.hasImage, false)
+  assert.equal(documentOnlyDetails.attachment.fileName, 'solo-documento.pdf')
+  await viewer(documentOnlyPath + '/image/original', 404)
+  assert.deepEqual(Buffer.from(await (await viewer(documentOnlyPath + '/attachment')).arrayBuffer()), pdf)
+  for (const q of ['TC-0123', 'p04-a', 'nota funcional', '20458']) {
+    const results = await (await editor('/evidences?' + new URLSearchParams({ q }))).json()
+    assert.ok(results.items.some(item => item.id === id), 'La búsqueda no encontró la evidencia por: ' + q)
+  }
+  const listedWithAttachment = await (await editor('/evidences?' + new URLSearchParams({ q: 'nota funcional' }))).json()
+  assert.equal(listedWithAttachment.items.find(item => item.id === id)?.attachment?.fileName, 'respaldo.docx')
+  const advanced = await (await editor('/evidences?' + new URLSearchParams({ name: 'nota', folio: '20458' }))).json()
+  assert.ok(advanced.items.some(item => item.id === id), 'Los filtros avanzados por nombre y folio no encontraron la evidencia')
   assert.equal((await (await viewer(path)).json()).originalFolio, '40971')
   const original = await editor(path + '/image/original')
   assert.deepEqual(Buffer.from(await original.arrayBuffer()), image)
@@ -162,9 +200,15 @@ test('un editor guarda y exporta una evidencia y el administrador puede eliminar
   await editor(path, 403, { method: 'DELETE' })
   await viewer(path, 403, { method: 'DELETE' })
   await admin(path, 204, { method: 'DELETE' })
+  await admin(documentOnlyPath, 204, { method: 'DELETE' })
   await editor(path, 404)
+  await editor(path + '/attachment', 404)
   const audit = await (await admin('/audit')).json()
-  assert.ok(audit.some(entry => entry.action === 'evidence.delete' && entry.entity === id))
+  assert.ok(audit.items.some(entry => entry.action === 'evidence.delete' && entry.entity === id))
+  assert.ok(audit.items.some(entry => entry.action === 'evidence.create.image_file' && entry.entity === id))
+  assert.ok(audit.metrics.totalBytes > 0)
+  assert.ok(audit.metrics.tables.some(table => table.name === 'qa_evidence'))
+  assert.ok(audit.metrics.tables.some(table => table.name === 'qa_evidence_attachments'))
 })
 
 test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', async () => {
@@ -221,13 +265,13 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   assert.equal(detail.cases[0].outcome, 'Fallido')
   const filter = new URLSearchParams({ project: lab.project, from: '2026-05-03', to: '2026-05-03' })
   const dashboard = await (await viewer('/dashboard?' + filter)).json()
-  assert.equal(dashboard.totalCases, 4)
+  assert.equal(dashboard.totalCases, 2)
   assert.equal(dashboard.plannedCases, 1)
   assert.equal(dashboard.evidenceCount, 3)
   assert.equal(dashboard.total, 2)
-  assert.equal(dashboard.cases, 1)
+  assert.equal(dashboard.cases, 2)
   assert.equal(dashboard.inReview, 1)
-  assert.equal(dashboard.resultCounts.Mixto, 1)
+  assert.equal(Object.hasOwn(dashboard.resultCounts, 'Mixto'), false)
   const linked = dashboard.items.find(item => !item.variant)
   assert.equal(linked.projectId, detail.projectId)
   assert.equal(linked.matrixCaseId, caseId)
@@ -260,8 +304,8 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   assert.equal(emptyPeriod.total, 0)
   await editor(path + '/cases', 201, { method: 'POST', data: { ...matrixCase, caseId: 'TC-003' } })
   const combined = await (await viewer('/dashboard?' + filter)).json()
-  assert.equal(combined.totalCases, 5)
-  assert.equal(combined.cases, 1)
+  assert.equal(combined.totalCases, 3)
+  assert.equal(combined.cases, 2)
   await editor(path, 200, { method: 'PUT', data: { ...lab, cycle: 'Ciclo con evidencias' } })
   assert.equal(Number((await (await viewer(path)).json()).cases[0].evidenceCount), 2)
   await editor(path + '/cases/' + caseId, 409, { method: 'PUT', data: { ...matrixCase, caseId: 'TC-002' } })
@@ -278,7 +322,7 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   await viewer(path, 404)
   assert.equal((await (await viewer('/evidences/' + evidenceList.items[0].id)).json()).caseId, matrixCase.caseId)
   const preserved = await (await viewer('/dashboard?' + filter)).json()
-  assert.equal(preserved.totalCases, 3)
+  assert.equal(preserved.totalCases, 2)
   assert.equal(preserved.items.find(item => item.executionId === linked.executionId).matrixCaseId, null)
 })
 

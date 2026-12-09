@@ -29,6 +29,36 @@ const cookie = { httpOnly: true, sameSite: 'strict', path: '/' }
 const pool = await createDatabase(env)
 const activeSessions = new Map()
 const presenceWindowMs = 90_000
+let databaseMetricsCache
+const runtimeLogLines = []
+const runtimeLogStreams = new Set()
+const maxRuntimeLogLines = 500
+let runtimeLoggingEnabled = false
+
+function appendRuntimeLog(level, value) {
+  if (!runtimeLoggingEnabled) return
+  const scrubbed = String(value)
+    .replace(/(password|passwd|token|secret|data[_-]?key|authorization|cookie)(["'\s:=]+)[^\s,;"']+/gi, '$1$2[redactado]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redactado]')
+    .slice(0, 1500)
+  const line = { time: new Date().toISOString(), level, message: scrubbed }
+  runtimeLogLines.push(line)
+  if (runtimeLogLines.length > maxRuntimeLogLines) runtimeLogLines.shift()
+  const data = 'data: ' + JSON.stringify(line) + '\n\n'
+  for (const stream of runtimeLogStreams) stream.write(data)
+}
+
+for (const level of ['log', 'info', 'warn', 'error']) {
+  const original = console[level].bind(console)
+  console[level] = (...values) => {
+    original(...values)
+    if (runtimeLoggingEnabled) appendRuntimeLog(level, values.map(value => {
+      if (value instanceof Error) return value.stack || value.message
+      if (typeof value === 'string') return value
+      try { return JSON.stringify(value) } catch { return '[valor no serializable]' }
+    }).join(' '))
+  }
+}
 
 function prunePresence(now) {
   for (const [token, session] of activeSessions) {
@@ -188,7 +218,8 @@ async function insertEvidence(db, id, user, data, original, adjusted, mime, matr
   await db.execute(
     'INSERT INTO qa_evidence (id,owner,payload,original,adjusted,mime,execution_id,' + indexes.join(',') + ') VALUES (' +
     Array(16).fill('?').join(',') + ')',
-    [id, user, encoded, seal(original, id + ':original'), seal(adjusted, id + ':adjusted'), mime, executionId, ...indexValues(item)])
+    [id, user, encoded, original ? seal(original, id + ':original') : null,
+      adjusted ? seal(adjusted, id + ':adjusted') : null, mime ?? null, executionId, ...indexValues(item)])
   await refreshExecutionResult(db, executionId)
 }
 
@@ -225,8 +256,16 @@ function evidenceConditions(filters = {}, ids) {
     if (typeof filters[field] === 'string' && filters[field].trim()) add(column + '=?', filters[field].trim())
   }
   if (!filters.executionId && !filters.matrixCaseId && filters.noVariant === '1' && !filters.variant?.trim?.()) add('variant=?', '')
-  if (dateOK(filters.from)) add('document_date>=?', filters.from)
-  if (dateOK(filters.to)) add('document_date<=?', filters.to)
+  if (filters.from && !dateOK(filters.from) || filters.to && !dateOK(filters.to)
+    || dateOK(filters.from) && dateOK(filters.to) && filters.from > filters.to) fail(400, 'Revisa el rango de fechas.')
+  if (dateOK(filters.from)) {
+    clauses.push('(document_date>=? OR (document_date IS NULL AND created>=?))')
+    params.push(filters.from, filters.from + ' 00:00:00')
+  }
+  if (dateOK(filters.to)) {
+    clauses.push('(document_date<=? OR (document_date IS NULL AND created<DATE_ADD(?,INTERVAL 1 DAY)))')
+    params.push(filters.to, filters.to)
+  }
   if (ids) {
     clauses.push('id IN (' + ids.map(() => '?').join(',') + ')')
     params.push(...ids)
@@ -234,9 +273,29 @@ function evidenceConditions(filters = {}, ids) {
   return { clauses, params }
 }
 
-function fuzzyMatch(item, query) {
-  return !query || ['folio', 'originalFolio', 'name', 'store', 'caseId', 'variant', 'environment', 'testUser', 'observations', 'memberid'].some(
-    name => (item[name] ?? '').toLocaleLowerCase('es').includes(query))
+function searchText(value) {
+  return String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es').trim()
+}
+
+function searchableValues(value, found = []) {
+  if (value == null) return found
+  if (typeof value === 'object') {
+    for (const child of Object.values(value)) searchableValues(child, found)
+  } else if (typeof value === 'string' || typeof value === 'number') found.push(searchText(value))
+  return found
+}
+
+const payloadSearchFields = ['name', 'folio', 'originalFolio', 'store', 'payment', 'total', 'terminal', 'observations']
+function matchesPayloadFilters(item, filters = {}) {
+  return payloadSearchFields.every(field => {
+    const expected = searchText(filters[field])
+    return !expected || searchText(item[field]).includes(expected)
+  })
+}
+
+function fuzzyMatch(item, query, filters = {}) {
+  const needle = searchText(query)
+  return (!needle || searchableValues(item).some(value => value.includes(needle))) && matchesPayloadFilters(item, filters)
 }
 
 async function search(filters = {}, ids) {
@@ -253,7 +312,7 @@ async function search(filters = {}, ids) {
   const [rows] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence' + where
     + ' ORDER BY created DESC,id DESC LIMIT 10001', params)
   if (rows.length > 10000) fail(422, 'Acota los filtros del reporte para reducir los registros que debe revisar.')
-  return rows.map(unpack).filter(item => fuzzyMatch(item, query))
+  return rows.map(unpack).filter(item => fuzzyMatch(item, query, filters))
 }
 
 const app = express()
@@ -276,10 +335,11 @@ app.use((req, res, next) => {
   next()
 })
 app.use(express.json({ limit: '64kb' }))
-const uploadLimits = { fileSize: 14 * 1024 * 1024, files: 2, fields: 1, fieldSize: 36_000 }
+const uploadLimits = { fileSize: 14 * 1024 * 1024, files: 3, fields: 1, fieldSize: 36_000 }
 const upload = multer({ limits: uploadLimits })
 const ocrUpload = multer({ limits: { ...uploadLimits, files: 1, fields: 2 } }).single('adjusted')
-const pictures = upload.fields([{ name: 'original', maxCount: 1 }, { name: 'adjusted', maxCount: 1 }])
+const pictures = upload.fields([{ name: 'original', maxCount: 1 }, { name: 'adjusted', maxCount: 1 },
+  { name: 'attachment', maxCount: 1 }])
 const maxMatrixImages = 5
 const matrixImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMatrixImages, fields: 1, fieldSize: 36_000 } })
   .array('images', maxMatrixImages)
@@ -322,7 +382,7 @@ app.post('/api/login', throttle(12, 15), async (req, res) => {
   recordPresence(tokenHash, user.id)
   const { name, options } = sessionCookie(req)
   res.cookie(name, token, { ...options, maxAge: 43_200_000 })
-    .json({ id: user.id, email: user.email, role: user.role })
+    .json({ id: user.id, email: user.email, role: user.role, language: user.language || 'es' })
 })
 
 function sessionToken(req) {
@@ -336,7 +396,7 @@ app.use('/api', async (req, _res, next) => {
   if (!token) fail(401, 'Inicia sesión.')
   const tokenHash = hash(token)
   const [[user]] = await pool.execute(
-    'SELECT u.id,u.email,u.role FROM qa_sessions s JOIN qa_users u ON u.id=s.user_id WHERE s.token=? AND s.expires>UTC_TIMESTAMP() AND u.enabled=TRUE',
+    'SELECT u.id,u.email,u.role,u.language FROM qa_sessions s JOIN qa_users u ON u.id=s.user_id WHERE s.token=? AND s.expires>UTC_TIMESTAMP() AND u.enabled=TRUE',
     [tokenHash])
   if (!user) {
     activeSessions.delete(tokenHash)
@@ -348,6 +408,15 @@ app.use('/api', async (req, _res, next) => {
   next()
 })
 
+app.use('/api', (req, res, next) => {
+  if (!runtimeLoggingEnabled || ['/audit/logs', '/audit/logging'].includes(req.path)) return next()
+  const started = Date.now()
+  res.once('finish', () => {
+    appendRuntimeLog('http', req.method + ' ' + req.path + ' ' + res.statusCode + ' · ' + (Date.now() - started) + ' ms')
+  })
+  next()
+})
+
 const allow = (...roles) => (req, _res, next) => {
   if (!roles.includes(req.user.role)) fail(403, 'Tu rol no tiene permiso para esta acción.')
   next()
@@ -356,7 +425,67 @@ const edit = allow('admin', 'editor')
 const admin = allow('admin')
 
 app.get('/api/me', (req, res) => res.json(req.user))
+app.put('/api/me/preferences', async (req, res) => {
+  const language = req.body?.language
+  if (!['es', 'en'].includes(language)) fail(400, 'Idioma no válido.')
+  await transaction(async db => {
+    await db.execute('UPDATE qa_users SET language=? WHERE id=?', [language, req.user.id])
+    await audit(db, req.user.id, 'user.language.update')
+  })
+  req.user.language = language
+  res.json(req.user)
+})
+app.put('/api/me/password', async (req, res) => {
+  const { currentPassword, newPassword } = req.body ?? {}
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string'
+    || newPassword.length < 12 || newPassword.length > 200) {
+    fail(400, 'La nueva contraseña debe tener entre 12 y 200 caracteres.')
+  }
+  const [[account]] = await pool.execute('SELECT password FROM qa_users WHERE id=?', [req.user.id])
+  const [salt, stored] = (account?.password ?? '').split(':')
+  const expected = /^[0-9a-f]{128}$/i.test(stored || '') ? Buffer.from(stored, 'hex') : Buffer.alloc(64)
+  const actual = Buffer.from(passwordHash(currentPassword, salt || '00000000000000000000000000000000'), 'hex')
+  if (!account || !timingSafeEqual(actual, expected)) fail(400, 'La contraseña actual no coincide.')
+  const nextSalt = randomBytes(16).toString('hex')
+  await transaction(async db => {
+    await db.execute('UPDATE qa_users SET password=? WHERE id=?', [nextSalt + ':' + passwordHash(newPassword, nextSalt), req.user.id])
+    await db.execute('DELETE FROM qa_sessions WHERE user_id=? AND token<>?', [req.user.id, req.tokenHash])
+    await audit(db, req.user.id, 'user.password.update')
+  })
+  for (const [token, session] of activeSessions) if (session.userId === req.user.id && token !== req.tokenHash) activeSessions.delete(token)
+  res.sendStatus(204)
+})
 app.get('/api/online-count', admin, (_req, res) => res.json({ onlineCount: onlineUserCount() }))
+app.post('/api/audit/logging', admin, (req, res) => {
+  if (typeof req.body?.enabled !== 'boolean') fail(400, 'Indica si el registro en vivo queda activo.')
+  if (req.body.enabled) {
+    runtimeLoggingEnabled = true
+    appendRuntimeLog('info', 'Registro en vivo activado por administrador.')
+  } else {
+    appendRuntimeLog('info', 'Registro en vivo detenido por administrador.')
+    runtimeLoggingEnabled = false
+    for (const stream of runtimeLogStreams) {
+      stream.write('event: stopped\ndata: {}\n\n')
+      stream.end()
+    }
+    runtimeLogStreams.clear()
+    runtimeLogLines.length = 0
+  }
+  res.json({ enabled: runtimeLoggingEnabled })
+})
+app.get('/api/audit/logs', admin, (req, res) => {
+  if (!runtimeLoggingEnabled) fail(409, 'Activa el registro en vivo desde Auditoría.')
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
+  res.flushHeaders()
+  for (const line of runtimeLogLines) res.write('data: ' + JSON.stringify(line) + '\n\n')
+  runtimeLogStreams.add(res)
+  const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 20_000)
+  heartbeat.unref()
+  req.on('close', () => {
+    clearInterval(heartbeat)
+    runtimeLogStreams.delete(res)
+  })
+})
 app.post('/api/logout', async (req, res) => {
   await transaction(async db => {
     await db.execute('DELETE FROM qa_sessions WHERE token=?', [req.tokenHash])
@@ -645,7 +774,7 @@ app.get('/api/dashboard', async (req, res) => {
         WHERE x.matrix_case_id=c.id) THEN 1 END) AS pendingCases
     FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
     ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}`, scopeParams)
-  const grouped = `SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,
+  const grouped = `SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,MAX(c.name) AS name,
       e.execution_code AS execution,e.execution_id AS executionId,
       x.project_id AS projectId,x.lab_id AS labId,x.matrix_case_id AS matrixCaseId,
       x.executed_at AS executedAt,x.result AS executionResult,COUNT(*) AS evidenceCount,
@@ -654,6 +783,7 @@ app.get('/api/dashboard', async (req, res) => {
       GROUP_CONCAT(DISTINCT e.result ORDER BY e.result SEPARATOR ',') AS resultValues,
       MAX(${date}) AS lastDate
       FROM qa_evidence e LEFT JOIN qa_executions x ON x.id=e.execution_id
+      LEFT JOIN qa_functional_cases c ON c.id=x.matrix_case_id
       ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
       GROUP BY e.execution_id,e.project,e.cycle,e.case_id,e.variant,e.execution_code,
         x.project_id,x.lab_id,x.matrix_case_id,x.executed_at,x.result`
@@ -669,15 +799,14 @@ app.get('/api/dashboard', async (req, res) => {
   const caseMetricKeys = ['totalCases', 'plannedCases', 'cases', 'pendingCases']
   const executionFilters = {
     executions: '', inReview: 'WHERE inReview=1', approved: "WHERE result='Aprobado'", failed: "WHERE result='Fallido'",
-    blocked: "WHERE result='Bloqueado'", mixed: "WHERE result='Mixto'"
+    blocked: "WHERE result='Bloqueado'"
   }
   const filteredGrouped = executionFilters[metric] !== undefined ? `SELECT * FROM (${grouped}) base ${executionFilters[metric]}` : grouped
   const loadPage = (page, source = filteredGrouped) => pool.execute(`SELECT grouped_executions.*,
       COUNT(*) OVER() AS total,SUM(evidenceCount) OVER() AS totalEvidenceCount,
       SUM(inReview) OVER() AS totalInReview,
       SUM(result='Aprobado') OVER() AS approved,SUM(result='Fallido') OVER() AS failed,
-      SUM(result='Pendiente') OVER() AS pending,SUM(result='Bloqueado') OVER() AS blocked,
-      SUM(result='Mixto') OVER() AS mixed
+      SUM(result='Pendiente') OVER() AS pending,SUM(result='Bloqueado') OVER() AS blocked
       FROM (${source}) grouped_executions
       ORDER BY lastDate DESC,executionId DESC,caseId DESC LIMIT ? OFFSET ?`,
   [...params, pageSize, (page - 1) * pageSize])
@@ -691,10 +820,9 @@ app.get('/api/dashboard', async (req, res) => {
   }
   const [[summary]] = await pool.execute(`SELECT COUNT(*) AS total,SUM(evidenceCount) AS totalEvidenceCount,
       SUM(inReview) AS totalInReview,SUM(result='Aprobado') AS approved,SUM(result='Fallido') AS failed,
-      SUM(result='Bloqueado') AS blocked,SUM(result='Mixto') AS mixed
+      SUM(result='Bloqueado') AS blocked
       FROM (${grouped}) dashboard_summary`, params)
   const resultCounts = Object.fromEntries(results.map(result => [result, 0]))
-  resultCounts.Mixto = Number(summary.mixed || 0)
   resultCounts.Aprobado = Number(summary.approved || 0)
   resultCounts.Fallido = Number(summary.failed || 0)
   resultCounts.Pendiente = Number(matrix.pendingCases)
@@ -776,7 +904,7 @@ async function matrixChange(work, conflict) {
 
 async function functionalLab(id, db = pool) {
   if (!uuid(id)) fail(404, 'Laboratorio no encontrado.')
-  const sql = 'SELECT id,project,project_id AS projectId,cycle,allure_url AS allureUrl FROM qa_functional_labs WHERE id=?'
+  const sql = 'SELECT id,project,project_id AS projectId,cycle,allure_url AS allureUrl,created FROM qa_functional_labs WHERE id=?'
   if (db !== pool) {
     const [[reference]] = await db.execute(sql, [id])
     if (!reference) fail(404, 'Laboratorio no encontrado.')
@@ -814,7 +942,7 @@ app.get('/api/functional-labs', async (_req, res) => {
       COUNT(CASE WHEN outcome='Pendiente' THEN 1 END) AS pendingCount
     FROM case_results GROUP BY lab_id
   )
-  SELECT l.id,l.project,l.project_id AS projectId,l.cycle,l.allure_url AS allureUrl,j.url AS jiraProjectUrl,
+  SELECT l.id,l.project,l.project_id AS projectId,l.cycle,l.allure_url AS allureUrl,l.created,j.url AS jiraProjectUrl,
     COALESCE(p.caseCount,0) AS caseCount, COALESCE(p.approvedCount,0) AS approvedCount,
     COALESCE(p.failedCount,0) AS failedCount, COALESCE(p.pendingCount,0) AS pendingCount
   FROM qa_functional_labs l
@@ -998,7 +1126,7 @@ async function insertBatch(db, userId, item, images, matrixCaseId, documents = [
     const suffix = images.length > 1 ? ' (' + (index + 1) + '/' + images.length + ')' : ''
     const name = item.name.slice(0, 120 - suffix.length) + suffix
     await insertEvidence(db, image.id, userId, { ...item, ...documents[index], name }, image.buffer, image.jpeg, image.mime, matrixCaseId)
-    await audit(db, userId, 'evidence.create', image.id)
+    await audit(db, userId, 'evidence.create.image', image.id)
   }
   await notify(db, userId, 'Imágenes guardadas: ' + images.length + ' · ' + item.status)
   return images.map(image => image.id)
@@ -1229,20 +1357,39 @@ app.get('/api/evidences', async (req, res) => {
   const { clauses, params } = evidenceConditions(req.query)
   const pageSize = 24
   const requestedPage = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1))
-  const query = typeof req.query.q === 'string' ? req.query.q.trim().toLocaleLowerCase('es') : ''
+  const query = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+  const payloadFilterActive = payloadSearchFields.some(field => typeof req.query[field] === 'string' && req.query[field].trim())
   let rows
   let total
   let page
-  if (query) {
-    const scanLimit = 5001
-    const [candidates] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence'
-      + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '') + ' ORDER BY created DESC,id DESC LIMIT ?',
-    [...params, scanLimit])
-    if (candidates.length === scanLimit) fail(422, 'Acota la búsqueda con filtros avanzados para reducir los registros que debe revisar.')
-    const matches = candidates.map(unpack).filter(item => fuzzyMatch(item, query))
-    total = matches.length
+  if (query || payloadFilterActive) {
+    const batchSize = 300
+    const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''
+    let cursor
+    total = 0
+    const requestedItems = []
+    const lastPageItems = []
+    do {
+      const seekPrefix = clauses.length ? ' AND ' : ' WHERE '
+      const seek = cursor ? cursor.created == null
+        ? seekPrefix + '(created IS NULL AND id<?)'
+        : seekPrefix + '(created<? OR (created=? AND id<?) OR created IS NULL)' : ''
+      const seekParams = cursor ? cursor.created == null ? [cursor.id] : [cursor.created, cursor.created, cursor.id] : []
+      const [candidates] = await pool.execute('SELECT ' + publicFields + ' FROM qa_evidence' + where + seek
+        + ' ORDER BY created DESC,id DESC LIMIT ?', [...params, ...seekParams, batchSize])
+      for (const row of candidates) {
+        const item = unpack(row)
+        if (!fuzzyMatch(item, query, req.query)) continue
+        total++
+        if (total > (requestedPage - 1) * pageSize && total <= requestedPage * pageSize) requestedItems.push(item)
+        lastPageItems.push(item)
+        if (lastPageItems.length > pageSize) lastPageItems.shift()
+      }
+      cursor = candidates.length ? candidates[candidates.length - 1] : undefined
+      if (candidates.length < batchSize) break
+    } while (cursor)
     page = Math.min(requestedPage, Math.ceil(total / pageSize) || 1)
-    rows = matches.slice((page - 1) * pageSize, page * pageSize)
+    rows = page === requestedPage ? requestedItems : lastPageItems
   } else {
     const [countRows] = await pool.execute('SELECT COUNT(*) AS total FROM qa_evidence'
       + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''), params)
@@ -1253,33 +1400,58 @@ app.get('/api/evidences', async (req, res) => {
       + ' ORDER BY created DESC,id DESC LIMIT ? OFFSET ?', [...params, pageSize, (page - 1) * pageSize])
     rows = items.map(unpack)
   }
+  if (rows.length) {
+    const ids = rows.map(row => row.id)
+    const placeholders = ids.map(() => '?').join(',')
+    const [attachments] = await pool.execute(`SELECT evidence_id AS evidenceId,file_name AS fileName,
+      mime_type AS mimeType,OCTET_LENGTH(content)-28 AS size FROM qa_evidence_attachments WHERE evidence_id IN (${placeholders})`, ids)
+    const byEvidence = new Map(attachments.map(item => [item.evidenceId, item]))
+    rows = rows.map(item => ({ ...item, attachment: byEvidence.get(item.id) ?? null }))
+  }
   await audit(pool, req.user.id, 'evidence.search')
   res.json({ total, page, pageSize, items: rows })
 })
 
 app.get('/api/evidences/:id', async (req, res) => {
   const row = await evidence(req.params.id)
+  const [[image]] = await pool.execute('SELECT original IS NOT NULL AS hasImage FROM qa_evidence WHERE id=?', [row.id])
+  const [[attachment]] = await pool.execute(`SELECT file_name AS fileName,mime_type AS mimeType,
+    OCTET_LENGTH(content)-28 AS size FROM qa_evidence_attachments WHERE evidence_id=?`, [row.id])
   await audit(pool, req.user.id, 'evidence.view', row.id)
-  res.json(unpack(row))
+  res.json({ ...unpack(row), hasImage: Boolean(image.hasImage), attachment: attachment ?? null })
 })
 
 app.get('/api/evidences/:id/image/:version', async (req, res) => {
   const version = req.params.version
   if (!['original', 'adjusted'].includes(version)) fail(404, 'Imagen no encontrada.')
   const row = await evidence(req.params.id, 'id,mime,' + version)
+  if (!row[version]) fail(404, 'Imagen no encontrada.')
   await audit(pool, req.user.id, 'evidence.image.' + version, row.id)
   res.type(version === 'original' ? row.mime : 'image/jpeg').send(open(row[version], row.id + ':' + version))
 })
 
+app.get('/api/evidences/:id/attachment', async (req, res) => {
+  const id = req.params.id
+  if (!uuid(id)) fail(404, 'Adjunto no encontrado.')
+  const [[row]] = await pool.execute('SELECT file_name AS fileName,content FROM qa_evidence_attachments WHERE evidence_id=?', [id])
+  if (!row) fail(404, 'Adjunto no encontrado.')
+  await audit(pool, req.user.id, 'evidence.attachment.download', id)
+  res.set('X-Content-Type-Options', 'nosniff')
+  res.attachment(row.fileName).type('application/octet-stream').send(open(row.content, id + ':attachment'))
+})
+
 app.post('/api/evidences', edit, pictures, async (req, res) => {
   const { item, original, adjusted, matrixCaseId } = readUpload(req)
-  if (!original) fail(400, 'Adjunta una imagen de evidencia.')
-  const source = await prepare(original)
+  const attachment = req.files?.attachment?.[0]
+  if (attachment) validateEvidenceAttachment(attachment)
+  if (!original && !attachment) fail(400, 'Adjunta una imagen o un archivo PDF/Word.')
+  const source = original ? await prepare(original) : undefined
   const image = adjusted ? await prepare(adjusted) : source
   const id = randomUUID()
   await transaction(async db => {
-    await insertEvidence(db, id, req.user.id, item, original, image.jpeg, source.mime, matrixCaseId)
-    await audit(db, req.user.id, 'evidence.create', id)
+    await insertEvidence(db, id, req.user.id, item, original, image?.jpeg, source?.mime, matrixCaseId)
+    await saveEvidenceAttachment(db, id, attachment)
+    await audit(db, req.user.id, 'evidence.create.' + (original && attachment ? 'image_file' : original ? 'image' : 'file'), id)
     await notify(db, req.user.id, 'Evidencia guardada · ' + item.status)
   })
   res.status(201).json({ id })
@@ -1295,9 +1467,37 @@ function readUpload(req) {
     adjusted: req.files?.adjusted?.[0]?.buffer }
 }
 
+function validateEvidenceAttachment(file) {
+  if (!file) return undefined
+  if (file.size > 10 * 1024 * 1024) fail(413, 'El adjunto no puede superar 10 MB.')
+  const fileName = String(file.originalname ?? '').split(/[\\/]/).pop()
+    .replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 255)
+  const extension = fileName.toLowerCase().split('.').pop()
+  const bytes = file.buffer
+  const pdf = extension === 'pdf' && bytes.indexOf(Buffer.from('%PDF-')) >= 0
+    && bytes.indexOf(Buffer.from('%PDF-')) < 1024
+  const docx = extension === 'docx' && bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+    && bytes.includes(Buffer.from('[Content_Types].xml')) && bytes.includes(Buffer.from('word/document.xml'))
+    && bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) >= 0
+    && !bytes.includes(Buffer.from('vbaProject.bin'))
+    && !bytes.includes(Buffer.from('macroEnabled.main+xml'))
+  if (!fileName || (!pdf && !docx)) fail(400, 'Adjunta un PDF o DOCX válido. Los documentos DOCM y DOC no están permitidos.')
+  return { fileName, mimeType: pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes }
+}
+
+async function saveEvidenceAttachment(db, evidenceId, file) {
+  if (!file) return
+  const attachment = validateEvidenceAttachment(file)
+  await db.execute(`INSERT INTO qa_evidence_attachments (evidence_id,file_name,mime_type,content)
+    VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE file_name=VALUES(file_name),mime_type=VALUES(mime_type),content=VALUES(content)`,
+  [evidenceId, attachment.fileName, attachment.mimeType, seal(attachment.bytes, evidenceId + ':attachment')])
+}
+
 app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
   const { id } = req.params
   const { item, revision, original, adjusted, matrixCaseId } = readUpload(req)
+  const attachment = req.files?.attachment?.[0]
+  if (attachment) validateEvidenceAttachment(attachment)
   if (original) fail(400, 'La imagen original se conserva al editar.')
   const alternatives = adjusted ? ',adjusted=?' : ''
   const image = adjusted ? await prepare(adjusted) : null
@@ -1314,6 +1514,8 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
       + ',revision=revision+1 WHERE id=? AND revision=?', [executionId, ...args, id, revision])
     await refreshExecutionResult(db, executionId)
     if (previous.execution_id !== executionId) await refreshExecutionResult(db, previous.execution_id)
+    await saveEvidenceAttachment(db, id, attachment)
+    if (attachment) await audit(db, req.user.id, 'evidence.attachment.upload', id)
     await audit(db, req.user.id, 'evidence.edit', id)
     await notify(db, req.user.id, 'Evidencia actualizada · ' + item.status)
   })
@@ -1352,6 +1554,7 @@ app.post('/api/reports', edit, async (req, res) => {
       if (privacy === 'omit' || (privacy === 'masked' && !item.masks.length)) return null
       const row = await evidence(item.id, 'id,adjusted,revision')
       if (row.revision !== item.revision) fail(409, 'Cambió una evidencia. Vuelve a generar el reporte.')
+      if (!row.adjusted) return null
       return exportImage(open(row.adjusted, row.id + ':adjusted'), item.masks)
     })
     if (data.length > 28 * 1024 * 1024) fail(413, 'El reporte es demasiado grande. Reduce la selección.')
@@ -1445,11 +1648,36 @@ app.get('/api/audit', admin, async (req, res) => {
   const [[count]] = await pool.query('SELECT COUNT(*) AS total FROM qa_audit')
   const total = Number(count.total)
   const paging = pagination(req, total)
-  const [rows] = await pool.execute('SELECT a.id,u.email,a.action,a.entity,a.created FROM qa_audit a LEFT JOIN qa_users u ON a.user_id=u.id ORDER BY a.id DESC LIMIT ? OFFSET ?',
+  const [rows] = await pool.execute(`SELECT a.id,u.email,
+    CASE WHEN a.action='evidence.create' THEN CASE
+      WHEN e.original IS NOT NULL AND ea.evidence_id IS NOT NULL THEN 'evidence.create.image_file'
+      WHEN e.original IS NOT NULL THEN 'evidence.create.image'
+      WHEN ea.evidence_id IS NOT NULL THEN 'evidence.create.file'
+      ELSE a.action END ELSE a.action END AS action,
+    a.entity,a.created FROM qa_audit a LEFT JOIN qa_users u ON a.user_id=u.id
+    LEFT JOIN qa_evidence e ON a.action='evidence.create' AND e.id=a.entity
+    LEFT JOIN qa_evidence_attachments ea ON ea.evidence_id=e.id
+    ORDER BY a.id DESC LIMIT ? OFFSET ?`,
     [paging.pageSize, paging.offset])
+  if (!databaseMetricsCache || Date.now() - databaseMetricsCache.updatedAt > 60_000) {
+    const [tables] = await pool.query(`SELECT TABLE_NAME AS name, TABLE_ROWS AS rowCount,
+      DATA_LENGTH AS dataBytes, INDEX_LENGTH AS indexBytes,
+      DATA_LENGTH + INDEX_LENGTH AS totalBytes FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA=DATABASE() ORDER BY totalBytes DESC`)
+    const metricsTables = tables.map(table => ({ ...table,
+      rowCount: Number(table.rowCount || 0), dataBytes: Number(table.dataBytes || 0),
+      indexBytes: Number(table.indexBytes || 0), totalBytes: Number(table.totalBytes || 0) }))
+    databaseMetricsCache = {
+      updatedAt: Date.now(),
+      totalBytes: metricsTables.reduce((sum, table) => sum + table.totalBytes, 0),
+      tables: metricsTables
+    }
+  }
   await audit(pool, req.user.id, 'audit.view')
   setPaginationHeaders(res, paging, total)
-  res.json(rows)
+  res.json({ items: rows, total, page: paging.page, pageSize: paging.pageSize,
+    metrics: { totalBytes: databaseMetricsCache.totalBytes, tables: databaseMetricsCache.tables,
+      liveLogsEnabled: runtimeLoggingEnabled } })
 })
 
 app.get('/api/users', admin, async (req, res) => {

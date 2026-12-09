@@ -6,7 +6,7 @@ const dialog = $('#dialog-content')
 const roles = { admin: 'Administrador', editor: 'Editor QA', viewer: 'Lector' }
 const views = { dashboard: 'Dashboard', evidences: 'Evidencias', functional: 'Pruebas funcionales',
   nonFunctional: 'No Funcionales', security: 'Seguridad',
-  reports: 'Reportes', templates: 'Plantillas OCR', audit: 'Auditoría', users: 'Usuarios' }
+  reports: 'Reportes', templates: 'Plantillas OCR', audit: 'Auditoría', users: 'Usuarios', account: 'Mi cuenta' }
 const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro', 'Loyalty members view', 'transaction amount view']
 const results = ['Pendiente', 'Aprobado', 'Fallido', 'Bloqueado']
 const groups = { caseId: 'Caso de prueba', type: 'Tipo de documento', date: 'Fecha del documento' }
@@ -17,6 +17,269 @@ const fields = {
   variant: 'Variante', execution: 'Ejecución', result: 'Resultado', environment: 'Ambiente',
   testUser: 'Usuario de prueba', observations: 'Observaciones', memberid: 'Member ID'
 }
+const english = {
+  'Dashboard': 'Dashboard', 'Evidencias': 'Evidence', 'Pruebas funcionales': 'Functional tests',
+  'No Funcionales': 'Non-functional', 'Limpiar filtros': 'Clear filters',
+  'Seguridad': 'Security', 'Reportes': 'Reports',
+  'Plantillas OCR': 'OCR templates', 'Auditoría': 'Audit', 'Usuarios': 'Users', 'Mi cuenta': 'My account',
+  'Administrador': 'Administrator', 'Editor QA': 'QA editor', 'Lector': 'Viewer',
+  'Iniciar sesión': 'Sign in', 'Accede a tu espacio de pruebas.': 'Access your testing workspace.',
+  'Correo electrónico': 'Email', 'Contraseña': 'Password', 'Ingresar': 'Sign in', 'Cerrar sesión': 'Sign out',
+  'Espacio QA': 'QA workspace', 'Notificaciones': 'Notifications', 'Cargando…': 'Loading…',
+  'Mi cuenta': 'My account', 'Perfil y preferencias de la aplicación.': 'Profile and application preferences.',
+  'Perfil': 'Profile', 'Rol': 'Role', 'Preferencias': 'Preferences', 'Idioma de la aplicación': 'Application language',
+  'Guardar preferencias': 'Save preferences', 'Preferencias guardadas.': 'Preferences saved.',
+  'Cambiar contraseña': 'Change password', 'Contraseña actual': 'Current password', 'Nueva contraseña': 'New password',
+  'Confirmar nueva contraseña': 'Confirm new password', 'Actualizar contraseña': 'Update password',
+  'Las contraseñas nuevas no coinciden.': 'The new passwords do not match.', 'Contraseña actualizada.': 'Password updated.',
+  'Resultados de las ejecuciones registradas en Evidencias.': 'Results for recorded test executions.',
+  'Casos totales': 'Total cases', 'Casos en matrices': 'Cases in test matrices', 'Casos con evidencia': 'Cases with evidence',
+  'Ejecuciones': 'Executions', 'En revisión': 'Under review', 'Aprobadas': 'Passed', 'Fallidas': 'Failed',
+  'Bloqueadas': 'Blocked', 'Pendientes de resultado': 'Pending results', 'Proyecto': 'Project', 'Laboratorio': 'Lab',
+  'Todos los proyectos': 'All projects', 'Todos los laboratorios': 'All labs', 'Todo el proyecto': 'Entire project',
+  'Desde': 'From', 'Hasta': 'To', 'Filtrar': 'Filter', 'Limpiar': 'Clear',
+  'Casos totales cuenta los casos de matriz y los casos con evidencia que no están asociados a una matriz. Casos con evidencia cuenta casos únicos con al menos una evidencia. Pendientes de resultado cuenta los casos de matriz sin evidencia. Las fechas filtran las evidencias.':
+    'Total cases includes matrix cases and cases with evidence that are not linked to a matrix. Cases with evidence counts unique cases with at least one piece of evidence. Pending results counts matrix cases without evidence. Dates filter evidence.',
+  'Caso': 'Test case', 'Nombre': 'Name', 'Proyecto / Laboratorio': 'Project / Lab', 'Estado': 'Status',
+  'Ejecución': 'Execution', 'Fecha': 'Date', 'Resultado': 'Result', 'Revisión': 'Review', 'Confirmada': 'Confirmed',
+  'No hay registros para estos filtros.': 'No records match these filters.', 'Anterior': 'Previous', 'Siguiente': 'Next',
+  'Volver a ejecuciones': 'Back to executions', 'Detalle': 'Details', 'Pendiente': 'Pending', 'Aprobado': 'Passed',
+  'Fallido': 'Failed', 'Bloqueado': 'Blocked', 'Activo': 'Active', 'Inactiva': 'Inactive', 'Activa': 'Active',
+  'Activa': 'Active', 'Deshabilitada': 'Disabled', 'Sí': 'Yes', 'No': 'No', 'Guardar': 'Save', 'Cancelar': 'Cancel',
+  'Eliminar': 'Delete', 'Editar': 'Edit', 'Buscar': 'Search', 'Ver': 'View', 'Abrir': 'Open', 'Crear': 'Create',
+  'Nuevo': 'New', 'Acciones': 'Actions', 'Correo': 'Email', 'Cuenta': 'Account', 'Administrar': 'Manage',
+  'Gestiona los accesos y permisos del espacio QA.': 'Manage access and permissions for the QA workspace.',
+  'Nuevo usuario': 'New user', 'No hay usuarios.': 'No users.', 'Usuario guardado.': 'User saved.',
+  'Tipo de documento': 'Document type', 'Folio': 'Reference number', 'Fecha del documento': 'Document date',
+  'Hora': 'Time', 'Total': 'Total', 'Tienda': 'Store', 'Caja o terminal': 'Register or terminal',
+  'Medio de pago': 'Payment method', 'Proyecto': 'Project', 'Ciclo': 'Cycle', 'Variante': 'Variant',
+  'Ambiente': 'Environment', 'Usuario de prueba': 'Test user', 'Observaciones': 'Notes',
+  'Boleta': 'Receipt', 'Comprobante de pago': 'Payment receipt', 'Nota de crédito': 'Credit note', 'Otro': 'Other',
+  'Pruebas': 'Tests', 'Funcionales': 'Functional', 'Laboratorio': 'Lab', 'Aprobada': 'Passed', 'Mixto': '',
+  'Creado': 'Created', 'Casos': 'Cases', 'Avance': 'Progress', 'Allure': 'Allure', 'Pasados': 'Passed',
+  'Fallidos': 'Failed', 'Pendientes': 'Pending', 'Matriz de prueba': 'Test matrix',
+  'Resumen de ejecución de la matriz': 'Test matrix execution summary', 'Volver a laboratorios': 'Back to labs',
+  'Nombre de la evidencia': 'Evidence name', 'ID de caso': 'Case ID', 'Identificador': 'Identifier',
+  'Últimas evidencias de pruebas.': 'Latest test evidence.', 'Últimas evidencias': 'Latest evidence',
+  'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.': 'Capture, review, and find evidence from your POS test runs.',
+  'Todos': 'All', 'Seleccionar': 'Select', 'Adjuntar': 'Attach', 'Descargar': 'Download',
+  'Subir': 'Upload', 'Vista previa': 'Preview', 'Reconocer OCR': 'Run OCR', 'Plantilla': 'Template',
+  'Aplicar': 'Apply', 'Reintentar': 'Retry', 'Sin lectura': 'Not detected', 'Archivo': 'File',
+  'Evidencias e imágenes': 'Evidence and images', 'Archivos adjuntos': 'Attachments', 'Tamaño total': 'Total size',
+  'Matrices de prueba por proyecto.': 'Test matrices by project.', 'No hay laboratorios.': 'No labs.',
+  'Nuevo laboratorio': 'New lab', 'Herramienta': 'Tool', 'Nombre de la prueba': 'Test name',
+  'Reporte HTML': 'HTML report', 'Opcional. Archivos HTML de hasta 2 MB.': 'Optional. HTML files up to 2 MB.',
+  'Guardar prueba': 'Save test', 'Prueba guardada.': 'Test saved.', 'Nueva prueba': 'New test',
+  'Nombre del proyecto': 'Project name', 'Nombre del laboratorio': 'Lab name',
+  'Revisa el rango de fechas.': 'Check the date range.',
+  'Esta sección no está disponible. Recarga la página.': 'This section is unavailable. Reload the page.',
+  'No se pudo completar la solicitud.': 'The request could not be completed.',
+  'Resultados de OCR': 'OCR results', 'Texto reconocido': 'Recognized text',
+  'Mejorar contraste para OCR': 'Enhance contrast for OCR', 'Ver log': 'View log', 'Apagar': 'Turn off',
+  'Log en tiempo real': 'Live log', 'Fecha de creación': 'Created on', 'Fecha de la evidencia': 'Evidence date',
+  'Hora de la evidencia': 'Evidence time', 'Formato inválido': 'Invalid format',
+  'No se encontraron evidencias.': 'No evidence found.', 'No hay evidencias.': 'No evidence.',
+  'Confirmar': 'Confirm', 'Rechazar': 'Reject', 'Pendiente de confirmación': 'Pending confirmation',
+  'Aprobado y confirmado': 'Passed and confirmed', 'Español': 'Spanish', 'Tu cuenta': 'Your account',
+  'Identificador de filtro inválido.': 'Invalid filter identifier.', 'Escribe una expresión regular válida.': 'Enter a valid regular expression.',
+  'Idioma no válido.': 'Invalid language.', 'La contraseña actual no coincide.': 'The current password does not match.',
+  'La nueva contraseña debe tener entre 12 y 200 caracteres.': 'The new password must be between 12 and 200 characters.',
+  'Tu rol no tiene permiso para esta acción.': 'Your role is not allowed to perform this action.',
+  'Correo o contraseña incorrectos.': 'Incorrect email or password.', 'Inicia sesión.': 'Please sign in.',
+  'La sesión expiró. Inicia sesión.': 'Your session expired. Please sign in.',
+  'La contraseña debe tener al menos 12 caracteres.': 'The password must be at least 12 characters.',
+  'Nueva contraseña (opcional)': 'New password (optional)', 'Aún no tienes notificaciones.': 'You have no notifications yet.',
+  'Marcar como leídas': 'Mark as read', 'Sin leer': 'Unread', 'Reconectando…': 'Reconnecting…',
+  'Define los campos de tus boletas y notas de crédito.': 'Configure fields for receipts and credit notes.',
+  'Consulta las plantillas disponibles para el OCR de evidencias.': 'View templates available for evidence OCR.',
+  'Nueva plantilla': 'New template', 'Nueva plantilla OCR': 'New OCR template', 'Editar plantilla OCR': 'Edit OCR template',
+  'Ver plantilla': 'View template', 'Activa': 'Active', 'Borrador': 'Draft', 'Activar': 'Enable', 'Desactivar': 'Disable',
+  'Aún no hay plantillas.': 'No templates yet.', 'Aún no hay plantillas activas.': 'No active templates yet.',
+  'Tipo de plantilla': 'Template type', 'Nombre de la plantilla': 'Template name', 'Imagen de prueba': 'Test image',
+  'Sube una foto del documento.': 'Upload a photo of the document.', 'Imagen de referencia de la plantilla': 'Template reference image',
+  'Campo': 'Field', 'Método de lectura': 'Reading method', 'Recuadro en la imagen': 'Image region',
+  'Etiqueta en el texto': 'Text label', 'Posición relativa a una etiqueta': 'Position relative to a label',
+  'Texto de la etiqueta': 'Label text', 'Ubicación del valor': 'Value location', 'A la derecha': 'To the right',
+  'Debajo': 'Below', 'A la derecha o debajo': 'To the right or below', 'Zona de la etiqueta': 'Label area',
+  'Todo el documento': 'Entire document', 'Encabezado': 'Header', 'Parte inferior': 'Bottom section',
+  'Guardar etiqueta': 'Save label', 'Guardar posición': 'Save position', 'Etiquetas posibles': 'Possible labels',
+  'Arrastra sobre la imagen para marcar solo el valor del campo.': 'Drag over the image to mark only the field value.',
+  'Para folios, fechas, horas y totales, el valor puede estar a la derecha o en la línea siguiente.': 'For reference numbers, dates, times, and totals, the value can be to the right or on the next line.',
+  'Campos configurados': 'Configured fields', 'Probar OCR': 'Test OCR', 'Guardar plantilla': 'Save template',
+  'Obtener texto con OCR': 'Extract text with OCR', 'Texto reconocido': 'Recognized text',
+  'Asignar selección': 'Assign selection', 'Expresión regular': 'Regular expression',
+  'Asignar expresión regular': 'Assign regular expression', 'Palabras clave': 'Keywords',
+  'Asignar palabras clave': 'Assign keywords', 'Expresión regular válida': 'Valid regular expression',
+  'Escribe el patrón sin barras delimitadoras. Para extraer solo el valor, usa un grupo entre paréntesis o un grupo llamado «valor».': 'Enter the pattern without delimiters. To extract only the value, use a capture group or a group named "value".',
+  'Escribe hasta cinco alternativas separadas por |, en orden de preferencia.': 'Enter up to five alternatives separated by |, in order of preference.',
+  'Selecciona un valor del texto y elige su campo. Se guarda el texto que lo rodea para encontrar el valor en otros documentos.': 'Select a value in the text and choose its field. Surrounding text is saved to find the value in other documents.',
+  'Aún no hay campos asignados.': 'No fields assigned yet.', 'Probar mapeo': 'Test mapping', 'La imagen supera los 36 megapíxeles.': 'The image exceeds 36 megapixels.',
+  'Sube una imagen de prueba.': 'Upload a test image.', 'Esta plantilla no tiene una imagen guardada.': 'This template has no saved image.',
+  'Esta plantilla no tiene una imagen de referencia disponible.': 'This template has no reference image available.',
+  'No se pudo abrir la imagen de referencia.': 'Could not open the reference image.', 'No se pudo abrir la imagen de prueba.': 'Could not open the test image.',
+  'Imagen de prueba': 'Test image', 'Leyendo imagen…': 'Reading image…', 'Aplicando expresiones regulares…': 'Applying regular expressions…',
+  'Aplicando plantilla…': 'Applying template…', 'Leyendo texto…': 'Reading text…', 'No se detectó texto en la imagen.': 'No text detected in the image.',
+  'No se detectaron resultados.': 'No results detected.', 'Sin resultados.': 'No results.', 'Lectura general · Revisar': 'General reading · Review',
+  'Baja confianza · Revisar': 'Low confidence · Review', 'Borde punteado para la etiqueta y continuo para el valor.': 'Dashed outline for the label and solid outline for the value.',
+  'Recortar y ajustar': 'Crop and adjust', 'Rotar a la izquierda': 'Rotate left', 'Rotar a la derecha': 'Rotate right',
+  'Recortar arriba': 'Crop top', 'Recortar abajo': 'Crop bottom', 'Recortar izquierda': 'Crop left', 'Recortar derecha': 'Crop right',
+  'Brillo': 'Brightness', 'Contraste': 'Contrast', 'Imagen de referencia': 'Reference image',
+  'Tipo 1 · Manual': 'Type 1 · Manual', 'Tipo 2 · Desde texto': 'Type 2 · From text', 'Tipo 3 · Regex': 'Type 3 · Regex',
+  'Evidencias': 'Evidence', 'Últimas evidencias de pruebas.': 'Latest test evidence.', 'Buscar': 'Search',
+  'Nueva evidencia': 'New evidence', 'Revisar evidencia': 'Review evidence', 'Toma una foto o selecciona un archivo.': 'Take a photo or choose a file.',
+  'Esta evidencia no tiene imagen adjunta.': 'This evidence has no attached image.', 'Usar cámara': 'Use camera', 'Tomar foto': 'Take photo',
+  'Cerrar cámara': 'Close camera', 'Subir imagen': 'Upload image', 'Editar desde el original': 'Edit from original',
+  'Marcar zona sensible': 'Mark sensitive area', 'Deshacer zona': 'Undo area', 'Terminar marcado': 'Finish marking',
+  'Arrastra sobre la imagen para cubrir una zona en Word. El original queda disponible dentro de la aplicación.': 'Drag over the image to cover an area in Word. The original remains available in the application.',
+  'Leer texto con OCR': 'Read text with OCR', 'Plantilla OCR': 'OCR template', 'Selecciona una plantilla': 'Select a template',
+  'Aplicar plantilla': 'Apply template', 'Reemplazar PDF o Word': 'Replace PDF or Word file', 'Subir PDF o Word': 'Upload PDF or Word file',
+  'Ningún archivo seleccionado': 'No file selected', 'Máximo 10 MB. Se guarda cifrado. Puedes guardar la evidencia sin subir imagen.': 'Maximum 10 MB. Stored encrypted. You can save evidence without an image.',
+  'Datos del documento': 'Document details', 'Ejecución de prueba': 'Test execution', 'Usa el mismo proyecto, laboratorio, caso, variante y número de ejecución para asociar varias evidencias.': 'Use the same project, lab, case, variant, and execution number to link multiple pieces of evidence.',
+  'Adjunto actual:': 'Current attachment:', 'Descargar': 'Download', 'Sin archivo adjunto.': 'No attachment.',
+  'Confirmar evidencia': 'Confirm evidence', 'Guardar pendiente': 'Save as pending', 'Eliminar evidencia': 'Delete evidence',
+  'Evidencia guardada para revisión.': 'Evidence saved for review.', 'Evidencia confirmada.': 'Evidence confirmed.',
+  'Revisa o completa el texto reconocido antes de aplicar la plantilla.': 'Review or complete the recognized text before applying the template.',
+  'Revisa estos valores:': 'Review these values:', 'Sin lectura en la plantilla:': 'Not detected by the template:',
+  'Revisa los valores sugeridos por la lectura general:': 'Review the values suggested by the general reading:',
+  'Revisa los datos sugeridos antes de confirmar.': 'Review the suggested details before confirming.',
+  'No se detectó texto legible. Ingresa los datos manualmente.': 'No readable text was detected. Enter the details manually.',
+  'La imagen sigue disponible.': 'The image is still available.', 'La cámara no está disponible. Usa «Subir imagen» para continuar.': 'The camera is unavailable. Use "Upload image" to continue.',
+  'Para la vista en vivo usa HTTPS. Puedes abrir la cámara del dispositivo o subir una imagen.': 'Live view requires HTTPS. You can open the device camera or upload an image.',
+  'Vuelve a marcar las zonas sensibles después de ajustar la imagen.': 'Mark sensitive areas again after adjusting the image.',
+  'No se pudieron cargar las plantillas. Puedes usar la lectura general.': 'Could not load templates. You can use general text recognition.',
+  'Selecciona una imagen de hasta 14 MB.': 'Select an image up to 14 MB.', 'La imagen supera los 14 MB.': 'The image exceeds 14 MB.',
+  'Sube una imagen o un PDF/Word antes de guardar.': 'Upload an image or a PDF/Word file before saving.',
+  'Toma la foto o cierra la cámara antes de guardar.': 'Take the photo or close the camera before saving.',
+  'El adjunto no puede superar 10 MB.': 'The attachment cannot exceed 10 MB.',
+  'Renombrar proyecto': 'Rename project', 'Nombre del proyecto': 'Project name', 'Nombre del laboratorio': 'Lab name',
+  'Volver a laboratorios': 'Back to labs', 'Matrices de prueba por proyecto.': 'Test matrices by project.',
+  'Todos los proyectos': 'All projects', 'Todos los laboratorios': 'All labs', 'Revisa el rango de fechas.': 'Check the date range.',
+  'Registrar evidencia': 'Record evidence', 'Elige un proyecto, un laboratorio y un caso para registrar la evidencia.': 'Choose a project, lab, and test case to record evidence.',
+  'Buscar evidencia': 'Search evidence', 'Caso, variante, nombre, folio, proyecto, tienda, total...': 'Case, variant, name, reference number, project, store, total...',
+  'Sin variante': 'No variant', 'Fecha desde': 'From date', 'Fecha hasta': 'To date', 'Filtros avanzados': 'Advanced filters',
+  'Bandeja de evidencias': 'Evidence inbox', 'Evidencia': 'Evidence', 'Exportar': 'Export',
+  'Seleccionar esta página': 'Select this page', 'No se encontraron evidencias.': 'No evidence found.',
+  'No se encontraron reportes.': 'No reports found.', 'Encuentra y descarga los archivos generados para tus pruebas.': 'Find and download files generated for your tests.',
+  'Reporte por proyecto o laboratorio': 'Report by project or lab', 'Reporte': 'Report', 'Formato': 'Format',
+  'Agrupación': 'Group by', 'Todas': 'All', 'Creado desde': 'Created from', 'Creado hasta': 'Created to',
+  'Nombre': 'Name', 'Acciones': 'Actions', 'Renombrar': 'Rename', 'Renombrar reporte': 'Rename report',
+  'Guardar nombre': 'Save name', 'Nombre del reporte': 'Report name', 'Generar reporte': 'Generate report',
+  'Evidencias': 'Evidence', 'Seleccionadas (': 'Selected (', 'Resultados filtrados': 'Filtered results',
+  'Privacidad de las imágenes': 'Image privacy', 'Incluir solo imágenes con zonas ocultas': 'Include only images with masked areas',
+  'Incluir imágenes revisadas': 'Include reviewed images', 'Omitir todas las imágenes': 'Omit all images',
+  'Las zonas marcadas siempre se cubren. Usa imágenes revisadas para incluir también las que no requieren zonas ocultas.': 'Marked areas are always covered. Choose reviewed images to also include images that do not need masking.',
+  'Reporte listo': 'Report ready', 'El archivo está disponible en la bandeja de reportes.': 'The file is available in the reports list.',
+  'Descargar reporte': 'Download report', 'Reporte QA': 'QA report', 'Word (.docx)': 'Word (.docx)', 'Excel (.xlsx)': 'Excel (.xlsx)',
+  'Caso de prueba': 'Test case', 'Aún no tienes notificaciones.': 'You have no notifications yet.',
+  'Últimas evidencias de pruebas.': 'Latest test evidence.', 'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.': 'Capture, review, and find evidence from your POS test runs.',
+  'La búsqueda no devolvió resultados.': 'The search returned no results.', 'No se encontraron resultados.': 'No results found.',
+  'El reporte no se pudo generar': 'The report could not be generated', 'Reporte eliminado': 'Report deleted',
+  'Nombre del reporte actualizado.': 'Report name updated.', 'Selecciona un proyecto': 'Select a project',
+  'Todo el proyecto': 'Entire project', 'Selecciona un proyecto y laboratorio válidos.': 'Select a valid project and lab.',
+  'Crea un laboratorio en Funcionales para generar un reporte por proyecto.': 'Create a lab under Functional tests to generate a project report.',
+  'Casos en matrices': 'Cases in test matrices', 'Casos con evidencia': 'Cases with evidence',
+  'Revisa los filtros avanzados para acotar la búsqueda.': 'Use advanced filters to narrow your search.',
+  'La evidencia no tiene imagen adjunta.': 'This evidence has no attached image.', 'Evidencia guardada para revisión.': 'Evidence saved for review.',
+  'Registro de pruebas de seguridad.': 'Security test log.', 'Registro de pruebas no funcionales.': 'Non-functional test log.',
+  'Define los campos de tus boletas y notas de crédito.': 'Configure fields for receipts and credit notes.',
+  'Consulta las plantillas disponibles para el OCR de evidencias.': 'View templates available for evidence OCR.',
+  'Revisa la actividad de los usuarios y los cambios en el espacio QA.': 'Review user activity and changes in the QA workspace.',
+  'Uso de la base de datos': 'Database usage', 'Actualizado al abrir auditoría · estimación de almacenamiento': 'Updated when audit opens · storage estimate',
+  'Tabla con mayor tamaño': 'Largest table', 'Más registros estimados': 'Most estimated rows',
+  'El recuento de filas y el espacio por tabla son estimaciones del motor InnoDB; se actualizan como máximo cada minuto. El tamaño incluye datos e índices. Las imágenes se guardan en Evidencias e imágenes y los PDF/Word en Archivos adjuntos.': 'Row counts and per-table storage are InnoDB estimates, refreshed at most once per minute. Size includes data and indexes. Images are stored in Evidence and images; PDF/Word files are stored in Attachments.',
+  'Aún no hay actividad.': 'No activity yet.', 'Todavía no hay pruebas registradas.': 'No tests have been recorded yet.',
+  'Nueva prueba': 'New test', 'Nueva evidencia': 'New evidence', 'Nombre de la prueba': 'Test name',
+  'Función de negocio': 'Business function', 'Template de correo': 'Email template', 'Canal': 'Channel',
+  'URL del ticket en Jira': 'Jira ticket URL', 'URL del proyecto en Jira': 'Jira project URL',
+  'Resultado esperado': 'Expected result', 'Pasos': 'Steps', 'Guardar caso': 'Save case', 'Agregar caso': 'Add case',
+  'Editar caso': 'Edit case', 'Nombre del caso': 'Case name', 'Nombre del laboratorio': 'Lab name',
+  'Ciclo': 'Cycle', 'Volver a laboratorios': 'Back to labs', 'Nuevo laboratorio': 'New lab',
+  'Reporte': 'Report', 'Reportes': 'Reports', 'Buscar evidencia': 'Search evidence', 'Bandeja de evidencias': 'Evidence inbox',
+  'Filtros avanzados': 'Advanced filters', 'Fecha desde': 'From date', 'Fecha hasta': 'To date',
+  'Formato': 'Format', 'Agrupación': 'Group by', 'Todas': 'All', 'Acciones': 'Actions', 'Nombre': 'Name',
+  'Evidencias': 'Evidence', 'Evidencia': 'Evidence', 'Exportar': 'Export', 'Buscar': 'Search', 'Limpiar': 'Clear',
+  'Encuentra y descarga los archivos generados para tus pruebas.': 'Find and download files generated for your tests.',
+  'No se encontraron reportes.': 'No reports found.', 'No se encontraron evidencias.': 'No evidence found.',
+  'Reporte por proyecto o laboratorio': 'Report by project or lab', 'Generar reporte': 'Generate report',
+  'El archivo está disponible en la bandeja de reportes.': 'The file is available in the reports list.',
+  'Reporte listo': 'Report ready', 'Descargar reporte': 'Download report', 'Reporte QA': 'QA report',
+  'Renombrar reporte': 'Rename report', 'Guardar nombre': 'Save name', 'Nombre del reporte': 'Report name',
+  'Nombre del reporte actualizado.': 'Report name updated.', 'Privacidad de las imágenes': 'Image privacy',
+  'Incluir solo imágenes con zonas ocultas': 'Include only images with masked areas',
+  'Incluir imágenes revisadas': 'Include reviewed images', 'Omitir todas las imágenes': 'Omit all images',
+  'Las zonas marcadas siempre se cubren. Usa imágenes revisadas para incluir también las que no requieren zonas ocultas.': 'Marked areas are always covered. Choose reviewed images to include images that do not need masking.',
+  'Resultados filtrados': 'Filtered results', 'Selecciona un proyecto': 'Select a project', 'Selecciona un laboratorio': 'Select a lab',
+  'Todo el proyecto': 'Entire project', 'Selecciona un proyecto y laboratorio válidos.': 'Select a valid project and lab.',
+  'Crea un laboratorio en Funcionales para generar un reporte por proyecto.': 'Create a lab under Functional tests to generate a project report.',
+  'Selecciona entre 1 y 5 imágenes.': 'Select between 1 and 5 images.',
+  'Guardar para revisión': 'Save for review', 'Confirmar imágenes': 'Confirm images',
+  'Elige un proyecto, un laboratorio y un caso para registrar la evidencia.': 'Choose a project, lab, and test case to record evidence.',
+  'Buscar evidencia': 'Search evidence', 'Caso, variante, nombre, folio, proyecto, tienda, total...': 'Case, variant, name, reference number, project, store, total...',
+  'Sin variante': 'No variant', 'No se encontraron resultados.': 'No results found.'
+}
+const translationState = new WeakMap()
+const attributeTranslationState = new WeakMap()
+function translateText(node) {
+  const old = translationState.get(node)
+  const source = old && node.nodeValue === old.rendered ? old.source : node.nodeValue
+  const trimmed = source.trim()
+  if (!trimmed) return
+  let translated = user?.language === 'en' ? (english[trimmed] ?? trimmed) : trimmed
+  if (user?.language === 'en') {
+    let match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
+    if (match) translated = `Page ${match[1]} of ${match[2]} · ${match[3]} records`
+    match = trimmed.match(/^Ver (\d+)$/)
+    if (match) translated = `View ${match[1]}`
+    match = trimmed.match(/^(\d+) evidencias?$/)
+    if (match) translated = `${match[1]} evidence record${match[1] === '1' ? '' : 's'}`
+    match = trimmed.match(/^Exportar \((\d+)\)$/)
+    if (match) translated = `Export (${match[1]})`
+    match = trimmed.match(/^Seleccionadas \((\d+)\)$/)
+    if (match) translated = `Selected (${match[1]})`
+    match = trimmed.match(/^(\d+) imágenes seleccionadas$/)
+    if (match) translated = `${match[1]} images selected`
+    for (const [prefix, replacement] of [['Proyecto ', 'Project '], ['Laboratorio ', 'Lab '], ['Plantilla OCR · ', 'OCR template · '], ['Nueva plantilla OCR · ', 'New OCR template · '], ['Seleccionar ', 'Select ']]) {
+      if (trimmed.startsWith(prefix)) { translated = replacement + trimmed.slice(prefix.length); break }
+    }
+  }
+  const rendered = source.slice(0, source.length - source.trimStart().length) + translated
+    + source.slice(source.trimEnd().length)
+  translationState.set(node, { source, rendered })
+  if (node.nodeValue !== rendered) node.nodeValue = rendered
+}
+function translateAttribute(element, name) {
+  const states = attributeTranslationState.get(element) || new Map()
+  const old = states.get(name)
+  const currentValue = element.getAttribute(name)
+  const source = old && currentValue === old.rendered ? old.source : currentValue
+  const rendered = user?.language === 'en' ? (english[source] ?? source) : source
+  states.set(name, { source, rendered })
+  attributeTranslationState.set(element, states)
+  if (currentValue !== rendered) element.setAttribute(name, rendered)
+}
+function translateTree(root) {
+  if (!root) return
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) translateText(walker.currentNode)
+  const elements = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll('*')] : [...root.querySelectorAll?.('*') || []]
+  for (const element of elements) for (const name of ['placeholder', 'title', 'aria-label', 'data-label']) {
+    if (element.hasAttribute(name)) translateAttribute(element, name)
+  }
+}
+function applyLanguage(root = document.querySelector('#workspace')) {
+  document.documentElement.lang = user?.language || 'es'
+  document.title = user?.language === 'en' ? 'EviTest · Test Management' : 'EviTest · Gestión de pruebas'
+  translateTree(root)
+}
+const languageObserver = new MutationObserver(records => {
+  for (const record of records) {
+    if (record.type === 'characterData') translateText(record.target)
+    else if (record.type === 'attributes') translateAttribute(record.target, record.attributeName)
+    else for (const node of record.addedNodes) if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) translateTree(node)
+  }
+})
+languageObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
+  attributeFilter: ['placeholder', 'title', 'aria-label', 'data-label'] })
 const paths = {
   brand: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="m8 12 3 3 5-6"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -36,6 +299,9 @@ const paths = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m3 18 6-6 4 4 3-3 5 5"/>'
 }
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + '</svg>'
+const clearFiltersButton = (id, active) => '<button type="button" id="' + id + '" class="clear-filters-button' + (active ? ' is-active' : '')
+  + '"' + (active ? ' aria-label="Limpiar filtros" title="Limpiar filtros"' : '') + '>' + icon('close')
+  + '<span>' + (active ? 'Limpiar filtros' : 'Limpiar') + '</span></button>'
 for (const target of $$('[data-icon]')) target.innerHTML = icon(target.dataset.icon)
 
 let user
@@ -48,12 +314,15 @@ let dashboardPage = 1
 let dashboardMetric = ''
 const listPages = { nonFunctional: 1, security: 1, reports: 1, audit: 1, users: 1 }
 let activeLab = ''
+let matrixCaseFilter = 'all'
 let evidenceMatrixContext
 let selected = new Set()
 let pendingEditor
 let cleanup
 let toastTimer
 let loadRevision = 0
+let runtimeLogStream
+let runtimeLoggingOn = false
 const canEdit = () => user?.role !== 'viewer'
 const admin = () => user?.role === 'admin'
 
@@ -84,10 +353,22 @@ async function api(path, options = {}) {
 }
 
 const data = form => Object.fromEntries(new FormData(form))
-const query = values => new URLSearchParams(values)
+const query = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value != null && value !== ''))
 const reportLink = id => '/api/reports/' + id + '/file'
 const imageLink = (id, version) => '/api/evidences/' + id + '/image/' + version
-const stamp = value => value ? new Date(value.replace(' ', 'T') + 'Z').toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+const locale = () => user?.language === 'en' ? 'en-CA' : 'es-CL'
+const stamp = value => value ? new Date(value.replace(' ', 'T') + 'Z').toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) : '—'
+const dateStamp = value => value ? new Date(value.replace(' ', 'T') + 'Z').toLocaleDateString(locale()) : '—'
+const localDateValue = value => {
+  const date = value || new Date()
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+}
+const byteSize = value => {
+  const bytes = Number(value) || 0
+  if (bytes >= 1024 ** 3) return (bytes / 1024 ** 3).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' GB'
+  if (bytes >= 1024 ** 2) return (bytes / 1024 ** 2).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' MB'
+  return (bytes / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' KB'
+}
 
 function toast(message, error = false) {
   const target = $('#toast')
@@ -124,6 +405,8 @@ function act(handler) {
 
 function showLogin() {
   user = undefined
+  document.documentElement.lang = 'es'
+  document.title = 'EviTest · Gestión de pruebas'
   $('#online-count').hidden = true
   loadRevision++
   closeDialog()
@@ -149,6 +432,7 @@ async function enter(account) {
   $('#user-role').textContent = roles[user.role]
   $$('[data-admin]').forEach(item => { item.hidden = !admin() })
   $$('[data-editor]').forEach(item => { item.hidden = !canEdit() })
+  applyLanguage($('#workspace'))
   await load('evidences')
   refreshNotifications()
   const evidence = new URL(location.href).searchParams.get('evidence')
@@ -160,10 +444,12 @@ bind($('#login-form'), async () => {
   $('#login-form').reset()
 }, $('#login-error'))
 $('#logout').onclick = act(async () => {
+  await stopRuntimeLogging()
   await api('/logout', { method: 'POST' })
   if (location.search) history.replaceState(null, '', '/')
   showLogin()
 })
+$('#profile').onclick = () => load('account')
 for (const button of $$('[data-view]')) button.onclick = () => {
   if (button.dataset.view === 'evidences') evidenceMatrixContext = undefined
   return load(button.dataset.view)
@@ -231,6 +517,7 @@ function bindPageControls(key, stateKey, view) {
 }
 
 async function load(view = current) {
+  if (current === 'audit' && view !== 'audit') await stopRuntimeLogging()
   const route = {
     dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage, metric: dashboardMetric }),
     functional: '/functional-labs' + (activeLab ? '/' + activeLab : ''),
@@ -238,7 +525,8 @@ async function load(view = current) {
     security: '/test-records/security?' + query({ page: listPages.security }),
     evidences: '/evidences?' + query({ ...filters, page }),
     reports: '/reports?' + query({ ...reportFilters, page: listPages.reports }),
-    audit: '/audit?' + query({ page: listPages.audit }), users: '/users?' + query({ page: listPages.users }), templates: '/ocr-templates'
+    audit: '/audit?' + query({ page: listPages.audit }), users: '/users?' + query({ page: listPages.users }),
+    templates: '/ocr-templates', account: '/me'
   }[view]
   if (!route || !Object.hasOwn(views, view)) {
     toast('Esta sección no está disponible. Recarga la página.', true)
@@ -252,16 +540,25 @@ async function load(view = current) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
   }
-  main.innerHTML = '<p role="status">Cargando…</p>'
+  if (view !== 'evidences' || !$('#filters')) main.innerHTML = '<p role="status">Cargando…</p>'
   try {
     const response = await api(route)
     if (revision !== loadRevision) return
     ;({ dashboard: renderDashboard, functional: activeLab ? renderLab : renderLabs,
       nonFunctional: response => renderTestRecords('non-functional', views.nonFunctional, response),
       security: response => renderTestRecords('security', views.security, response),
-      evidences: renderEvidence, reports: renderReports, audit: renderAudit, users: renderUsers, templates: renderTemplates })[view](response)
+      evidences: renderEvidence, reports: renderReports, audit: renderAudit, users: renderUsers,
+      templates: renderTemplates, account: renderAccount })[view](response)
+    applyLanguage($('#workspace'))
   } catch (error) {
-    if (revision === loadRevision && user) main.innerHTML = '<p role="alert">' + escape(error.message) + '</p>'
+    if (revision === loadRevision && user && view === 'evidences') {
+      if (!$('#filters')) renderEvidence({ items: [], total: 0 })
+      $('#evidence-content')?.replaceChildren()
+      const message = $('#evidence-alert')
+      message.textContent = error.message
+      message.hidden = false
+      message.setAttribute('role', 'alert')
+    } else if (revision === loadRevision && user) main.innerHTML = '<p role="alert">' + escape(error.message) + '</p>'
   }
 }
 
@@ -400,26 +697,25 @@ function showExecution({ project, cycle, caseId, variant, execution, executionId
   return load('evidences')
 }
 
-function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evidenceCount, cases, total, detailTotal = total, inReview, resultCounts, page: shownPage, items, metric = '' }) {
+function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases, total, detailTotal = total, inReview, resultCounts, page: shownPage, items, metric = '' }) {
   dashboardPage = shownPage
-  const stats = [['Casos totales', totalCases], ['Casos en matrices', plannedCases], ['Evidencias', evidenceCount],
-    ['Casos con evidencia', cases], ['Ejecuciones', total], ['En revisión', inReview],
-    ['Aprobadas', resultCounts.Aprobado], ['Fallidas', resultCounts.Fallido],
-    ['Bloqueadas', resultCounts.Bloqueado], ['Pendientes de resultado', resultCounts.Pendiente], ['Resultados mixtos', resultCounts.Mixto]]
-  const metricKeys = ['totalCases','plannedCases','evidenceCount','cases','executions','inReview','approved','failed','blocked','pendingCases','mixed']
+  const stats = [['totalCases', 'Casos totales', totalCases], ['plannedCases', 'Casos en matrices', plannedCases],
+    ['cases', 'Casos con evidencia', cases], ['executions', 'Ejecuciones', total], ['inReview', 'En revisión', inReview],
+    ['approved', 'Aprobadas', resultCounts.Aprobado], ['failed', 'Fallidas', resultCounts.Fallido],
+    ['blocked', 'Bloqueadas', resultCounts.Bloqueado], ['pendingCases', 'Pendientes de resultado', resultCounts.Pendiente]]
   const canDrilldown = !metric && !Object.values(dashboardFilters).some(Boolean)
   const caseMode = ['totalCases', 'plannedCases', 'cases', 'pendingCases'].includes(metric)
   const rows = items.map((item, i) => caseMode
     ? '<tr><td data-label="Caso">' + escape(item.caseId) + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
       + '<td data-label="Nombre">' + escape(item.name || '—') + '</td><td data-label="Proyecto / Laboratorio">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
-      + '<td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + item.evidenceCount + '</td></tr>'
+      + '<td data-label="Estado">' + (item.outcome === 'Mixto' ? '—' : pill(item.outcome)) + '</td></tr>'
     : '<tr><td class="cell-nowrap" data-label="Caso"><button class="link" data-execution="' + i + '">'
     + escape(item.caseId) + '</button>' + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
-    + '<td data-label="Proyecto">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
+    + '<td data-label="Nombre">' + escape(item.name || '—') + '</td><td data-label="Proyecto">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
     + '<td data-label="Ejecución">' + escape(item.execution) + '</td><td data-label="Fecha">' + escape(item.lastDate || '—') + '</td>'
-    + '<td data-label="Resultado"><div class="stat-pills">' + item.results.map(result => pill(result)).join('') + '</div></td>'
+    + '<td data-label="Resultado"><div class="stat-pills">' + item.results.filter(result => result !== 'Mixto').map(result => pill(result)).join('') + '</div></td>'
     + '<td data-label="Revisión">' + pill(item.inReview ? 'En revisión' : 'Confirmada') + '</td>'
-    + '<td data-label="Evidencias">' + item.evidenceCount + '</td></tr>')
+    + '</tr>')
   const pages = Math.ceil(detailTotal / 24)
   main.innerHTML = heading('Dashboard', 'Resultados de las ejecuciones registradas en Evidencias.')
     + '<section class="panel"><form id="dashboard-filters" class="filter-bar">'
@@ -429,19 +725,25 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, evide
     + control('labId', '', { '': 'Todos los laboratorios' }, { label: 'Laboratorio' })
     + control('from', dashboardFilters.from, undefined, { label: 'Desde', type: 'date' })
     + control('to', dashboardFilters.to, undefined, { label: 'Hasta', type: 'date' })
-    + '<div class="actions"><button class="primary">Filtrar</button><button type="button" id="dashboard-reset">Limpiar</button></div></form>'
+    + '<div class="actions"><button class="primary">Filtrar</button>' + clearFiltersButton('dashboard-reset',
+      Object.values(dashboardFilters).some(Boolean) || Boolean(metric)) + '</div></form>'
     + '<p class="helper">Casos totales cuenta los casos de matriz y los casos con evidencia que no están asociados a una matriz. Casos con evidencia cuenta casos únicos con al menos una evidencia. Pendientes de resultado cuenta los casos de matriz sin evidencia. Las fechas filtran las evidencias.</p></section>'
-    + '<dl class="dashboard-stats">' + stats.map(([label, value], i) => '<div class="panel' + (metric === metricKeys[i] ? ' selected' : '') + '"><dt>'
-      + (canDrilldown ? '<button class="dashboard-stat" data-metric="' + metricKeys[i] + '">' + label + '</button>' : '<span class="dashboard-stat">' + label + '</span>')
-      + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>'
-    + '<section class="panel"><div class="section-heading"><h2>' + (metric ? stats[metricKeys.indexOf(metric)]?.[0] || 'Detalle' : 'Ejecuciones') + '</h2>'
+    + '<dl class="dashboard-stats dashboard-summary">' + stats.map(([key, label, value]) => '<div class="panel' + (metric === key ? ' selected' : '') + '"><dt>'
+      + '<button class="matrix-stat-button dashboard-metric-button" data-metric="' + key + '"' + (canDrilldown ? '' : ' disabled') + '><span>' + label + '</span><strong>' + value + '</strong></button>'
+      + '</dt></div>').join('') + '</dl>'
+    + '<section class="panel"><div class="section-heading"><h2>' + (metric ? stats.find(item => item[0] === metric)?.[1] || 'Detalle' : 'Ejecuciones') + '</h2>'
     + (metric ? '<button type="button" id="dashboard-clear-metric">Volver a ejecuciones</button>' : '') + '</div>'
-    + table(caseMode ? ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Estado', 'Evidencias'] : ['Caso', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión', 'Evidencias'], rows, 'No hay registros para estos filtros.')
+    + table(caseMode ? ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Estado'] : ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión'], rows, 'No hay registros para estos filtros.')
     + (pages > 1 ? '<div class="actions pagination"><button id="dashboard-prev"' + (shownPage === 1 ? ' disabled' : '')
       + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + ' · ' + detailTotal + ' registros</span><button id="dashboard-next"'
       + (shownPage >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
   const form = $('#dashboard-filters')
-  for (const button of $$('[data-metric]')) button.onclick = () => { dashboardMetric = button.dataset.metric; dashboardPage = 1; load() }
+  for (const button of $$('[data-metric]')) button.onclick = () => {
+    if (button.disabled) return
+    dashboardMetric = button.dataset.metric
+    dashboardPage = 1
+    load()
+  }
   if ($('#dashboard-clear-metric')) $('#dashboard-clear-metric').onclick = () => { dashboardMetric = ''; dashboardPage = 1; load() }
   const updateLabs = selected => {
     const projectId = form.elements.projectId.value
@@ -487,7 +789,7 @@ function renderLabs(labs) {
   const rows = labs.map((lab, index) => '<tr><td data-label="Laboratorio"><button class="link" data-lab="' + escape(lab.id) + '">'
     + escape(lab.cycle) + '</button></td><td data-label="Proyecto">' + escape(lab.project)
     + (lab.jiraProjectUrl ? '<small>' + jiraProjectAnchor(lab.jiraProjectUrl) + '</small>' : '') + '</td>'
-    + '<td data-label="Casos">' + lab.caseCount + '</td><td data-label="Avance"><div class="stat-pills">'
+    + '<td data-label="Creado">' + dateStamp(lab.created) + '</td><td data-label="Casos">' + lab.caseCount + '</td><td data-label="Avance"><div class="stat-pills">'
     + pill('Aprobado', lab.approvedCount) + pill('Fallido', lab.failedCount) + pill('Pendiente', lab.pendingCount)
     + '</div></td><td data-label="Allure">'
     + (lab.allureUrl ? allureAnchor(lab.allureUrl) + '<small>' + allureLegend + '</small>' : '—') + '</td>'
@@ -495,9 +797,13 @@ function renderLabs(labs) {
       + '<button class="danger" data-delete-lab="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
   main.innerHTML = heading('Pruebas funcionales', 'Matrices de prueba por proyecto.',
     editable ? '<button class="primary" id="new-lab">Nuevo laboratorio</button>' : '')
-    + '<section class="panel">' + table(['Laboratorio', 'Proyecto', 'Casos', 'Avance', 'Allure', ...(editable ? ['Acciones'] : [])],
+    + '<section class="panel">' + table(['Laboratorio', 'Proyecto', 'Creado', 'Casos', 'Avance', 'Allure', ...(editable ? ['Acciones'] : [])],
       rows, 'Todavía no hay laboratorios.') + '</section>'
-  for (const button of $$('[data-lab]')) button.onclick = () => { activeLab = button.dataset.lab; load() }
+  for (const button of $$('[data-lab]')) button.onclick = () => {
+    activeLab = button.dataset.lab
+    matrixCaseFilter = 'all'
+    load()
+  }
   if (!editable) return
   $('#new-lab').onclick = () => labDialog()
   for (const button of $$('[data-edit-lab]')) button.onclick = () => labDialog(labs[button.dataset.editLab])
@@ -507,6 +813,7 @@ function renderLabs(labs) {
 function deleteLab(lab) {
   confirmDelete('/functional-labs/' + lab.id, 'Eliminar laboratorio', {
     message: 'Se eliminarán el laboratorio y sus casos. Las evidencias registradas seguirán disponibles.',
+    confirmationText: 'ELIMINAR',
     onDeleted: () => { activeLab = '' }
   })
 }
@@ -548,7 +855,15 @@ function projectDialog(project) {
 }
 
 function renderLab(lab) {
-  const rows = lab.cases.map((item, index) => '<tr><td data-label="Caso">' + escape(item.caseId)
+  const outcomeCounts = lab.cases.reduce((counts, item) => {
+    if (item.outcome === 'Aprobado') counts.approved++
+    else if (item.outcome === 'Fallido') counts.failed++
+    else counts.pending++
+    return counts
+  }, { approved: 0, failed: 0, pending: 0 })
+  const visibleCases = lab.cases.map((item, index) => ({ item, index }))
+    .filter(({ item }) => matrixCaseFilter === 'all' || item.outcome === matrixCaseFilter)
+  const rows = visibleCases.map(({ item, index }) => '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
     + escape(item.name) + '</button>' + (item.jiraTicketUrl ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
     + '</td><td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + (item.evidenceCount
@@ -557,14 +872,26 @@ function renderLab(lab) {
       + '<button data-case-batch="' + index + '">Subir varias imágenes</button>'
       + '<button data-case-edit="' + index + '">Editar</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
   main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
-    '<button id="back-labs">Volver a laboratorios</button>')
+    '<button id="back-labs" class="action-highlight">Volver a laboratorios</button>')
+    + '<section class="panel"><h2>Resumen de ejecución de la matriz</h2><dl class="dashboard-stats matrix-summary">'
+    + [['all', 'Casos totales', lab.cases.length], ['Aprobado', 'Pasados', outcomeCounts.approved],
+      ['Fallido', 'Fallidos', outcomeCounts.failed], ['Pendiente', 'Pendientes', outcomeCounts.pending]]
+      .map(([filter, label, value]) => '<div class="panel' + (matrixCaseFilter === filter ? ' selected' : '') + '"><dt>'
+        + '<button type="button" class="matrix-stat-button" data-matrix-filter="' + filter + '" aria-pressed="'
+        + (matrixCaseFilter === filter) + '"><span>' + label + '</span><strong>' + value + '</strong></button></dt></div>').join('')
+    + '</dl></section>'
     + '<section class="panel functional-matrix"><div class="heading"><h2>Matriz de prueba</h2><div class="actions">'
     + jiraProjectAnchor(lab.jiraProjectUrl) + allureAnchor(lab.allureUrl)
     + (canEdit() ? '<button id="edit-lab">Editar laboratorio</button><button id="rename-project">Renombrar proyecto</button><button id="delete-lab" class="danger">Eliminar laboratorio</button>'
       + '<button class="primary" id="new-case">Agregar caso</button>' : '')
     + '</div></div>' + (lab.allureUrl ? '<p class="helper">' + allureLegend + '</p>' : '')
-    + table(['Caso', 'Nombre', 'Estado', 'Evidencias', ...(canEdit() ? ['Acciones'] : [])], rows, 'Agrega el primer caso a la matriz.') + '</section>'
+    + table(['Caso', 'Nombre', 'Estado', 'Evidencias', ...(canEdit() ? ['Acciones'] : [])], rows,
+      lab.cases.length ? 'No hay casos para este estado.' : 'Agrega el primer caso a la matriz.') + '</section>'
   $('#back-labs').onclick = () => { activeLab = ''; load() }
+  for (const button of $$('[data-matrix-filter]')) button.onclick = () => {
+    matrixCaseFilter = button.dataset.matrixFilter
+    renderLab(lab)
+  }
   for (const button of $$('[data-case-view]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseView])
   for (const button of $$('[data-case-evidence]')) button.onclick = () => {
     const item = lab.cases[button.dataset.caseEvidence]
@@ -593,6 +920,7 @@ function attachMatrixEvidence(lab, item) {
 }
 
 function matrixImageDialog(lab, item) {
+  const now = new Date()
   openDialog('Subir varias imágenes', '<form class="dialog-body grid" id="matrix-image-form">'
     + '<p class="full">' + escape([lab.project, lab.cycle, item.caseId, item.variant].filter(Boolean).join(' / ')) + '</p>'
     + '<label class="full">Imágenes de evidencia<input id="matrix-image-files" type="file" multiple required accept="image/jpeg,image/png,image/webp"></label>'
@@ -603,7 +931,8 @@ function matrixImageDialog(lab, item) {
     + control('result', 'Pendiente', results)
     + control('type', 'Otro', types)
     + control('memberid', '', undefined, { placeholder: 'Ej. FIDO434234234334' })
-    + control('date', '', undefined, { type: 'date' })
+    + control('date', localDateValue(now), undefined, { type: 'date' })
+    + control('time', now.toTimeString().slice(0, 5), undefined, { type: 'time' })
     + '<div class="actions full"><button type="submit" value="Pendiente" class="primary">Guardar para revisión</button>'
     + '<button type="submit" value="Confirmada">Confirmar imágenes</button></div>'
     + '<p class="full error-text" id="matrix-image-error" role="alert"></p></form>', true)
@@ -718,6 +1047,7 @@ function renderEvidence({ items, total }) {
     : 'Elige un proyecto, un laboratorio y un caso para registrar la evidencia.'
   const advanced = ['project', 'cycle', 'caseId', 'variant', 'execution'].map(name =>
     control(name, filters[name], undefined, { placeholder: name === 'caseId' ? 'TC-002' : '' })).join('')
+    + ['name', 'folio', 'store', 'total', 'payment', 'terminal'].map(name => control(name, filters[name])).join('')
     + '<label class="template-active"><input type="checkbox" name="noVariant" value="1"'
     + (filters.noVariant === '1' ? ' checked' : '') + '>Sin variante</label>'
     + control('type', filters.type || '', options(types))
@@ -728,19 +1058,22 @@ function renderEvidence({ items, total }) {
   const rows = items.map(item => '<tr><td class="item-select">' + (canEdit() ? '<input type="checkbox" data-select="' + item.id + '" aria-label="Seleccionar ' + escape(item.name) + '"' + (selected.has(item.id) ? ' checked' : '') + '>' : '')
     + '</td><td class="item-name"><button class="link" data-open="' + item.id + '">' + escape(item.name) + '</button><small>' + escape(item.type) + '</small></td>'
     + '<td data-label="Folio">' + escape(item.folio || '—') + '</td><td data-label="Caso"><strong>' + escape(item.caseId) + '</strong><small>' + escape([item.variant, item.project].filter(Boolean).join(' · ')) + '</small></td>'
-    + '<td data-label="Fecha">' + escape(item.date || '—') + '</td><td data-label="Resultado">' + pill(item.result) + '</td><td data-label="Revisión">' + pill(item.status) + '</td></tr>')
+    + '<td data-label="Fecha">' + escape(item.date || '—') + '</td><td data-label="Archivo">' + (item.attachment
+      ? '<a data-evidence-download href="/api/evidences/' + encodeURIComponent(item.id) + '/attachment">Descargar</a>' : '—')
+    + '</td><td data-label="Resultado">' + pill(item.result) + '</td><td data-label="Revisión">' + pill(item.status) + '</td></tr>')
   const advancedOpen = Object.entries(filters).some(([key, value]) => key !== 'q' && value)
-  main.innerHTML = heading('Evidencias', 'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.',
+  main.innerHTML = heading('Evidencias', 'Últimas evidencias de pruebas.',
     matrixContext ? '<button id="back-to-lab">Volver al laboratorio</button>' : '')
     + (canEdit() ? '<section class="hero"><span class="hero-mark">' + icon('camera') + '</span><div><h2>Registrar evidencia</h2><p>'
       + escape(captureHint) + '</p></div><div class="actions"><button id="matrix-evidence" class="primary">'
       + icon('plus') + 'Nueva evidencia</button></div></section>' : '')
-    + '<section class="panel"><form id="filters"><div class="toolbar"><label class="grow">Buscar evidencia<input name="q" value="' + escape(filters.q) + '" placeholder="Folio, nombre, caso o variante"></label><button type="submit">Buscar</button><button type="button" id="clear-filters">Limpiar</button></div>'
+    + '<section class="panel"><form id="filters"><div class="toolbar"><label class="grow">Buscar evidencia<input name="q" value="' + escape(filters.q) + '" placeholder="Caso, variante, nombre, folio, proyecto, tienda, total..."></label><button type="submit">Buscar</button>' + clearFiltersButton('clear-filters', Object.values(filters).some(Boolean)) + '</div>'
     + '<details' + (advancedOpen ? ' open' : '') + '><summary>' + 'Filtros avanzados</summary><div class="grid filters">' + advanced + '</div></details></form></section>'
     + '<section class="panel evidence-panel"><div class="heading"><div><h2>Bandeja de evidencias</h2><p>' + total + ' ' + (total === 1 ? 'evidencia' : 'evidencias') + '</p></div>'
     + (canEdit() ? '<button id="export" type="button">' + icon('export') + '<span>Exportar</span></button>' : '') + '</div>'
-    + table([canEdit() && items.length ? '<input type="checkbox" id="select-all" aria-label="Seleccionar esta página">' : '', 'Evidencia', 'Folio', 'Caso de prueba', 'Fecha', 'Resultado', 'Revisión'], rows, 'No se encontraron evidencias.')
-    + (total > 24 ? '<div class="pagination"><button id="prev"' + (page === 1 ? ' disabled' : '') + '>Anterior</button><span>Página ' + page + ' de ' + Math.ceil(total / 24) + '</span><button id="next"' + (page * 24 >= total ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
+    + '<p id="evidence-alert" class="error-text" role="status" hidden></p><div id="evidence-content">'
+    + table([canEdit() && items.length ? '<input type="checkbox" id="select-all" aria-label="Seleccionar esta página">' : '', 'Evidencia', 'Folio', 'Caso de prueba', 'Fecha', 'Archivo', 'Resultado', 'Revisión'], rows, 'No se encontraron evidencias.')
+    + (total > 24 ? '<div class="pagination"><button id="prev"' + (page === 1 ? ' disabled' : '') + '>Anterior</button><span>Página ' + page + ' de ' + Math.ceil(total / 24) + '</span><button id="next"' + (page * 24 >= total ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</div></section>'
   if ($('#back-to-lab')) $('#back-to-lab').onclick = () => {
     activeLab = matrixContext.lab.id
     return load('functional')
@@ -750,8 +1083,8 @@ function renderEvidence({ items, total }) {
     const values = data(form)
     if (['project', 'cycle', 'caseId', 'variant', 'execution', 'noVariant'].every(key =>
       (values[key] || '') === (filters[key] || ''))) {
-      values.executionId = filters.executionId
-      values.matrixCaseId = filters.matrixCaseId
+      if (filters.executionId) values.executionId = filters.executionId
+      if (filters.matrixCaseId) values.matrixCaseId = filters.matrixCaseId
     }
     filters = values
     selected.clear()
@@ -868,7 +1201,7 @@ function renderReports({ items, total, page, pageSize }) {
     + control('group', reportFilters.group || '', { '': 'Todas', ...groups }, { label: 'Agrupación' })
     + control('from', reportFilters.from, undefined, { label: 'Creado desde', type: 'date' })
     + control('to', reportFilters.to, undefined, { label: 'Creado hasta', type: 'date' })
-    + '</div><div class="actions"><button type="submit">Buscar</button><button type="button" id="clear-reports">Limpiar</button></div></form></section>'
+    + '</div><div class="actions"><button type="submit">Buscar</button>' + clearFiltersButton('clear-reports', Object.values(reportFilters).some(Boolean)) + '</div></form></section>'
     + '<section class="panel">' + table(['Reporte', 'Formato', 'Agrupación', 'Evidencias', 'Acciones'], rows, 'No se encontraron reportes.')
     + pageControls('reports', page, total, pageSize) + '</section>'
   bindPageControls('reports', 'reports', 'reports')
@@ -894,9 +1227,15 @@ function renameReport(item) {
   }, $('#rename-error'))
 }
 
-function confirmDelete(path, title, { message = 'Esta acción es permanente.', onDeleted } = {}) {
-  openDialog(title, '<div class="stack"><p>' + escape(message) + '</p><div class="actions"><button id="cancel-delete">Cancelar</button><button class="danger" id="confirm-delete">Eliminar</button></div></div>', true)
+function confirmDelete(path, title, { message = 'Esta acción es permanente.', onDeleted, confirmationText } = {}) {
+  openDialog(title, '<div class="stack"><p>' + escape(message) + '</p>'
+    + (confirmationText ? '<label>Escribe ' + escape(confirmationText) + ' para confirmar<input id="delete-confirmation" autocomplete="off" spellcheck="false"></label>' : '')
+    + '<div class="actions"><button id="cancel-delete">Cancelar</button><button class="danger" id="confirm-delete"'
+    + (confirmationText ? ' disabled' : '') + '>Eliminar</button></div></div>', true)
   $('#cancel-delete').onclick = closeDialog
+  if (confirmationText) $('#delete-confirmation').oninput = event => {
+    $('#confirm-delete').disabled = event.target.value.trim().toLocaleUpperCase('es-CL') !== confirmationText
+  }
   $('#confirm-delete').onclick = act(async () => {
     await api(path, { method: 'DELETE' })
     onDeleted?.()
@@ -909,13 +1248,90 @@ function confirmDelete(path, title, { message = 'Esta acción es permanente.', o
   })
 }
 
-function renderAudit({ items, total, page, pageSize }) {
+function renderAudit({ items, total, page, pageSize, metrics = { totalBytes: 0, tables: [] } }) {
+  runtimeLoggingOn = Boolean(metrics.liveLogsEnabled)
+  const actionNames = {
+    'evidence.create.image': 'Evidencia creada · imagen',
+    'evidence.create.file': 'Evidencia creada · archivo',
+    'evidence.create.image_file': 'Evidencia creada · imagen y archivo',
+    'evidence.attachment.upload': 'Archivo adjunto cargado'
+  }
   const rows = items.map(item => '<tr><td class="cell-nowrap">' + stamp(item.created) + '</td><td>' + escape(item.email || '—') + '</td><td>'
-    + escape(item.action) + '</td><td>' + escape(item.entity || '—') + '</td></tr>')
+    + escape(actionNames[item.action] || item.action) + '</td><td>' + escape(item.entity || '—') + '</td></tr>')
+  const tables = metrics.tables || []
+  const bySize = [...tables].sort((a, b) => b.totalBytes - a.totalBytes)
+  const byRows = [...tables].sort((a, b) => b.rowCount - a.rowCount)
+  const tableNames = { qa_evidence: 'Evidencias e imágenes', qa_evidence_attachments: 'Archivos adjuntos' }
+  const tableRows = bySize.map(item => '<tr><td>' + escape(tableNames[item.name] || item.name) + '</td><td>'
+    + Number(item.rowCount || 0).toLocaleString('es-CL') + '</td><td>' + byteSize(item.dataBytes) + '</td><td>'
+    + byteSize(item.indexBytes) + '</td><td><strong>' + byteSize(item.totalBytes) + '</strong></td></tr>')
+  const largest = bySize[0]
+  const mostRows = byRows[0]
   main.innerHTML = heading('Auditoría', 'Revisa la actividad de los usuarios y los cambios en el espacio QA.')
+    + '<section class="panel"><div class="section-heading"><h2>Uso de la base de datos</h2><span class="helper">Actualizado al abrir auditoría · estimación de almacenamiento</span></div>'
+    + '<dl class="dashboard-stats"><div class="panel"><dt>Tamaño total</dt><dd>' + byteSize(metrics.totalBytes) + '</dd></div>'
+    + '<div class="panel"><dt>Tabla con mayor tamaño</dt><dd>' + escape(largest ? tableNames[largest.name] || largest.name : '—') + '</dd></div>'
+    + '<div class="panel"><dt>Más registros estimados</dt><dd>' + escape(mostRows ? tableNames[mostRows.name] || mostRows.name : '—') + '</dd></div></dl>'
+    + '<p class="helper">El recuento de filas y el espacio por tabla son estimaciones del motor InnoDB; se actualizan como máximo cada minuto. El tamaño incluye datos e índices. Las imágenes se guardan en Evidencias e imágenes y los PDF/Word en Archivos adjuntos.</p>'
+    + table(['Tabla', 'Filas aprox.', 'Datos', 'Índices', 'Total'], tableRows, 'No hay tablas para mostrar.') + '</section>'
+    + '<section id="runtime-log-panel" class="panel"><div class="section-heading"><div><h2>Log en tiempo real</h2><span id="runtime-log-status" class="pill ' + (metrics.liveLogsEnabled ? 'ok' : '') + '">'
+    + (metrics.liveLogsEnabled ? 'Activo' : 'Apagado') + '</span></div><button type="button" id="toggle-runtime-log" class="'
+    + (metrics.liveLogsEnabled ? 'danger' : '') + '" aria-pressed="' + Boolean(metrics.liveLogsEnabled) + '">'
+    + (metrics.liveLogsEnabled ? 'Apagar' : 'Ver log') + '</button></div><p class="helper">Solo registra solicitudes y mensajes del proceso de la aplicación mientras LOG está activo. No almacena datos en la base de datos; conserva hasta 500 líneas en memoria. No incluye logs de MySQL ni del proxy web.</p>'
+    + '<pre id="runtime-log-output" class="runtime-log-output" aria-live="polite">' + (metrics.liveLogsEnabled ? 'Conectando al flujo…' : 'Activa LOG para comenzar a registrar.') + '</pre></section>'
     + '<section class="panel">' + table(['Fecha', 'Usuario', 'Acción', 'Identificador'], rows, 'Aún no hay actividad.')
     + pageControls('audit', page, total, pageSize) + '</section>'
   bindPageControls('audit', 'audit', 'audit')
+  $('#toggle-runtime-log').onclick = async () => {
+    const enable = $('#toggle-runtime-log').getAttribute('aria-pressed') !== 'true'
+    try {
+      await api('/audit/logging', { method: 'POST', data: { enabled: enable } })
+      runtimeLoggingOn = enable
+      if (enable) connectRuntimeLogStream()
+      else stopRuntimeLogStream()
+      $('#toggle-runtime-log').setAttribute('aria-pressed', String(enable))
+      $('#toggle-runtime-log').textContent = enable ? 'Apagar' : 'Ver log'
+      $('#toggle-runtime-log').classList.toggle('danger', enable)
+      $('#runtime-log-status').textContent = enable ? 'Activo' : 'Apagado'
+      $('#runtime-log-status').classList.toggle('ok', enable)
+      if (!enable) $('#runtime-log-output').textContent = 'Registro detenido.'
+    } catch (error) { toast(error.message, true) }
+  }
+  if (metrics.liveLogsEnabled) connectRuntimeLogStream()
+}
+
+function connectRuntimeLogStream() {
+  if (runtimeLogStream) return
+  const output = $('#runtime-log-output')
+  if (!output) return
+  output.textContent = ''
+  runtimeLogStream = new EventSource('/api/audit/logs')
+  runtimeLogStream.onmessage = event => {
+    const line = JSON.parse(event.data)
+    const target = $('#runtime-log-output')
+    if (!target) return
+    target.textContent += '[' + new Date(line.time).toLocaleTimeString('es-CL') + '] [' + line.level.toUpperCase() + '] ' + line.message + '\n'
+    const lines = target.textContent.split('\n')
+    if (lines.length > 501) target.textContent = lines.slice(-501).join('\n')
+    target.scrollTop = target.scrollHeight
+  }
+  runtimeLogStream.addEventListener('stopped', () => stopRuntimeLogStream())
+  runtimeLogStream.onerror = () => {
+    const status = $('#runtime-log-status')
+    if (status) status.textContent = 'Reconectando…'
+  }
+}
+
+function stopRuntimeLogStream() {
+  runtimeLogStream?.close()
+  runtimeLogStream = undefined
+}
+
+async function stopRuntimeLogging() {
+  stopRuntimeLogStream()
+  if (!runtimeLoggingOn || !user || !admin()) return
+  runtimeLoggingOn = false
+  try { await api('/audit/logging', { method: 'POST', data: { enabled: false } }) } catch {}
 }
 
 function renderUsers({ items, total, page, pageSize }) {
@@ -928,6 +1344,38 @@ function renderUsers({ items, total, page, pageSize }) {
   bindPageControls('users', 'users', 'users')
   $('#add-user').onclick = () => accountDialog()
   for (const button of $$('[data-account]')) button.onclick = () => accountDialog(items.find(item => item.id === button.dataset.account))
+}
+
+function renderAccount(account) {
+  user = { ...user, ...account }
+  $('#user-role').textContent = roles[user.role]
+  const passwordForm = '<form id="password-form" class="panel stack"><h2>Cambiar contraseña</h2>'
+    + '<label>Contraseña actual<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="200"></label>'
+    + '<label>Nueva contraseña<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="200"></label>'
+    + '<label>Confirmar nueva contraseña<input name="confirmation" type="password" autocomplete="new-password" required minlength="12" maxlength="200"></label>'
+    + '<div class="actions"><button type="submit" class="primary">Actualizar contraseña</button></div><p class="error-text" id="password-error" role="alert"></p></form>'
+  main.innerHTML = heading('Mi cuenta', 'Perfil y preferencias de la aplicación.')
+    + '<section class="panel"><h2>Perfil</h2><p><strong>Correo:</strong> ' + escape(account.email)
+    + '</p><p><strong>Rol:</strong> ' + escape(roles[account.role]) + '</p></section>'
+    + '<form id="preferences-form" class="panel stack"><h2>Preferencias</h2>'
+    + control('language', account.language || 'es', { es: 'Español', en: 'English' }, { label: 'Idioma de la aplicación' })
+    + '<div class="actions"><button type="submit" class="primary">Guardar preferencias</button></div>'
+    + '<p class="error-text" id="preferences-error" role="alert"></p></form>' + passwordForm
+  bind($('#preferences-form'), async formEvent => {
+    const saved = await api('/me/preferences', { method: 'PUT', data: data(formEvent.currentTarget) })
+    user = { ...user, ...saved }
+    await load('account')
+    toast('Preferencias guardadas.')
+    applyLanguage(document.querySelector('#workspace'))
+  }, $('#preferences-error'))
+  bind($('#password-form'), async formEvent => {
+    const values = data(formEvent.currentTarget)
+    if (values.newPassword !== values.confirmation) throw new Error('Las contraseñas nuevas no coinciden.')
+    delete values.confirmation
+    await api('/me/password', { method: 'PUT', data: values })
+    formEvent.currentTarget.reset()
+    toast('Contraseña actualizada.')
+  }, $('#password-error'))
 }
 
 function accountDialog(item) {
@@ -1665,18 +2113,22 @@ function openTextTemplate(item, kind = 'text') {
 
 function editor(item, matrixCase) {
   const editable = canEdit()
+  const hasImage = !item || item.hasImage
+  const now = new Date()
   const initial = item || {
     project: filters.project || '', cycle: filters.cycle || '', caseId: filters.caseId || '',
     variant: filters.variant || '', execution: matrixCase ? '1' : filters.execution || '1',
-    type: 'Otro', result: 'Pendiente', status: 'Pendiente', ...matrixCase
+    type: 'Otro', result: 'Pendiente', status: 'Pendiente', date: localDateValue(now),
+    time: now.toTimeString().slice(0, 5), ...matrixCase
   }
   const entry = (name, settings, choices) => control(name, initial[name], choices, settings)
   openDialog(item ? 'Revisar evidencia' : 'Nueva evidencia', '<div class="dialog-body editor"><section>'
-    + '<div class="preview" id="picture"><p id="picture-empty">' + icon('image') + 'Toma una foto o selecciona un archivo.</p><video id="video" playsinline autoplay muted hidden></video><canvas id="preview" aria-label="Vista previa de la evidencia" hidden></canvas></div>'
-    + (item ? '<a href="' + imageLink(item.id, 'original') + '" target="_blank" rel="noopener">Ver imagen original</a>' : '')
+    + '<div class="preview" id="picture"><p id="picture-empty">' + icon('image') + (item && !hasImage
+      ? 'Esta evidencia no tiene imagen adjunta.' : 'Toma una foto o selecciona un archivo.') + '</p><video id="video" playsinline autoplay muted hidden></video><canvas id="preview" aria-label="Vista previa de la evidencia" hidden></canvas></div>'
+    + (item && hasImage ? '<a href="' + imageLink(item.id, 'original') + '" target="_blank" rel="noopener">Ver imagen original</a>' : '')
     + (!editable ? '' : '<div class="actions">'
       + (!item ? '<button id="camera">' + icon('camera') + 'Usar cámara</button><button id="take" hidden>Tomar foto</button><button id="stop-camera" hidden>Cerrar cámara</button><button id="browse">Subir imagen</button><input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden><input type="file" id="capture" accept="image/*" capture="environment" hidden>'
-        : '<button id="reset-original">Editar desde el original</button>')
+        : hasImage ? '<button id="reset-original">Editar desde el original</button>' : '')
       + '</div><div id="image-tools" class="stack" hidden>' + imageAdjustmentControls()
       + '<div class="actions"><button id="mask" aria-pressed="false">Marcar zona sensible</button><button id="undo-mask" hidden>Deshacer zona</button></div>'
       + '<p id="mask-help" class="helper" hidden>Arrastra sobre la imagen para cubrir una zona en Word. El original queda disponible dentro de la aplicación.</p>'
@@ -1687,6 +2139,11 @@ function editor(item, matrixCase) {
       + '<button id="apply-ocr-template" disabled>Aplicar plantilla</button></div></div>')
     + '<p class="helper" role="status" id="image-status"></p></section><form id="evidence-form"><fieldset class="grid"'
     + (!editable ? ' disabled' : '') + '>'
+    + (editable ? '<div class="full"><div class="actions"><button type="button" id="choose-evidence-attachment">'
+      + (item?.attachment ? 'Reemplazar PDF o Word' : 'Subir PDF o Word') + '</button>'
+      + '<span id="evidence-attachment-name">' + (item?.attachment ? escape(item.attachment.fileName) : 'Ningún archivo seleccionado') + '</span></div>'
+      + '<input id="evidence-attachment" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>'
+      + '<small>Máximo 10 MB. Se guarda cifrado. Puedes guardar la evidencia sin subir imagen.</small></div>' : '')
     + '<h3 class="full">Datos del documento</h3>'
     + entry('name', { required: true, full: true, placeholder: 'Ej. Venta con débito' })
     + entry('type', undefined, types) + entry('folio') + entry('memberid', { placeholder: 'Ej. FIDO434234234334' })
@@ -1699,6 +2156,8 @@ function editor(item, matrixCase) {
     + '<p class="helper full">Usa el mismo proyecto, laboratorio, caso, variante y número de ejecución para asociar varias evidencias.</p>'
     + entry('environment', { placeholder: 'QA' }) + entry('testUser')
     + entry('observations', { type: 'textarea', full: true })
+    + (item?.attachment ? '<p class="full">Adjunto actual: <a href="/api/evidences/' + encodeURIComponent(item.id)
+      + '/attachment">Descargar ' + escape(item.attachment.fileName) + '</a></p>' : '<p class="helper full">Sin archivo adjunto.</p>')
     + '</fieldset>'
     + (editable ? '<div class="actions"><button type="submit" value="Confirmada" class="primary">Confirmar evidencia</button><button type="submit" value="Pendiente">Guardar pendiente</button></div>'
       : '<p>Revisión · ' + escape(initial.status) + '</p>')
@@ -1707,6 +2166,11 @@ function editor(item, matrixCase) {
   if (item && admin()) $('#remove-evidence').onclick = () => confirmDelete('/evidences/' + item.id, 'Eliminar evidencia')
 
   const form = $('#evidence-form')
+  if (!item) {
+    const now = new Date()
+    form.elements.date.value = localDateValue(now)
+    form.elements.time.value = now.toTimeString().slice(0, 5)
+  }
   const canvas = $('#preview')
   const video = $('#video')
   const status = $('#image-status')
@@ -1795,7 +2259,7 @@ function editor(item, matrixCase) {
     draw()
   }
 
-  if (item) fetch(imageLink(item.id, 'adjusted')).then(response => {
+  if (item && hasImage) fetch(imageLink(item.id, 'adjusted')).then(response => {
     if (!response.ok) throw new Error('No se pudo abrir la imagen.')
     return response.blob()
   }).then(blob => { if (live && !sourceRevision) return setSource(blob, false) }).catch(error => {
@@ -1876,12 +2340,18 @@ function editor(item, matrixCase) {
         if (live) status.textContent = error.message || 'La imagen no se pudo abrir.'
       }
     }
-  } else {
+  } else if (item && hasImage) {
     $('#reset-original').onclick = act(async () => {
       const response = await fetch(imageLink(item.id, 'original'))
       if (!response.ok) throw new Error('No se pudo abrir el original.')
       if (live) await setSource(await response.blob(), true)
     })
+  }
+  if (editable) {
+    $('#choose-evidence-attachment').onclick = () => $('#evidence-attachment').click()
+    $('#evidence-attachment').onchange = event => {
+      $('#evidence-attachment-name').textContent = event.target.files[0]?.name || 'Ningún archivo seleccionado'
+    }
   }
   $$('[data-rotate]', dialog).forEach(button => {
     button.onclick = () => { angle = (angle + Number(button.dataset.rotate)) % 360; adjust() }
@@ -2002,15 +2472,18 @@ function editor(item, matrixCase) {
     for (const name of ['project', 'cycle', 'caseId', 'variant']) form.elements[name].readOnly = true
   }
   bind(form, async event => {
-    if (!item && !original) throw new Error('Toma una foto o sube una imagen antes de guardar.')
+    const attachment = $('#evidence-attachment')?.files[0]
+    if (!item && !original && !attachment) throw new Error('Sube una imagen o un PDF/Word antes de guardar.')
     if (stream) throw new Error('Toma la foto o cierra la cámara antes de guardar.')
     const payload = new FormData()
+    if (attachment && attachment.size > 10 * 1024 * 1024) throw new Error('El adjunto no puede superar 10 MB.')
     payload.append('data', JSON.stringify({
       ...data(form), status: event.submitter?.value || 'Confirmada', masks, revision: item?.revision,
       matrixCaseId: initial.matrixCaseId
     }))
     if (original) payload.append('original', original, 'original')
     if (changed && source) payload.append('adjusted', await canvasJPEG(clean), 'ajustada.jpg')
+    if (attachment) payload.append('attachment', attachment, attachment.name)
     if (!live) return
     await api(item ? '/evidences/' + item.id : '/evidences', { method: item ? 'PUT' : 'POST', data: payload })
     if (live) closeDialog()

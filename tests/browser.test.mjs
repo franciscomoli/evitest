@@ -26,7 +26,7 @@ async function until(check, message) {
     if (value) return value
     await delay(100)
   } while (Date.now() < deadline)
-  assert.fail(message)
+  assert.fail(typeof message === 'function' ? await message() : message)
 }
 
 before(async () => {
@@ -46,9 +46,14 @@ after(async () => {
 const evaluate = (script, ...args) => webdriver(session + '/execute/sync', 'POST', { script, args })
 const element = selector => webdriver(session + '/element', 'POST', { using: 'css selector', value: selector })
 const interact = async (selector, action, data) => {
-  const item = await element(selector)
-  const id = Object.values(item)[0]
-  return webdriver(session + '/element/' + id + '/' + action, 'POST', data)
+  for (let attempt = 0; ; attempt++) {
+    const item = await element(selector)
+    const id = Object.values(item)[0]
+    try { return await webdriver(session + '/element/' + id + '/' + action, 'POST', data) }
+    catch (error) {
+      if (attempt >= 2 || !error.message.includes('stale element reference')) throw error
+    }
+  }
 }
 const click = selector => interact(selector, 'click', {})
 const type = (selector, text) => interact(selector, 'value', { text })
@@ -57,6 +62,8 @@ const shown = selector => until(() => visible(selector), 'No se mostró ' + sele
 const heading = text => until(() => evaluate('return document.querySelector("main h1")?.textContent === arguments[0]', text), 'No se mostró ' + text)
 
 async function login(email, password) {
+  await webdriver(session + '/cookie', 'DELETE')
+  await webdriver(session + '/url', 'POST', { url: origin })
   await shown('#login-form')
   await type('#login-form [name=email]', email)
   await type('#login-form [name=password]', password)
@@ -112,8 +119,51 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('[data-case-evidence]')
   await heading('Evidencias')
   await shown('#back-to-lab')
+  await click('#clear-filters')
+  await shown('#filters')
+  const attachmentName = 'Descarga funcional ' + Date.now()
+  const uploaded = await evaluate(`const data = { name: arguments[0], type: 'Boleta', project: 'Proyecto del navegador',
+      cycle: 'Laboratorio del navegador', caseId: 'TC-009', result: 'Aprobado', status: 'Pendiente' };
+    const form = new FormData();
+    form.append('data', JSON.stringify(data));
+    form.append('attachment', new File(['%PDF-1.7\\nprueba funcional\\n%%EOF'], 'evidencia.pdf', { type: 'application/pdf' }));
+    const response = await fetch('/api/evidences', { method: 'POST', body: form });
+    return { status: response.status, body: await response.json() };`, attachmentName)
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body))
+  await click('#clear-filters')
+  await until(() => evaluate('return [...document.querySelectorAll("a[data-evidence-download]")].some(link => link.href.endsWith(arguments[0] + "/attachment"))', uploaded.body.id),
+    'La evidencia con archivo no apareció con su enlace de descarga en la lista')
+  const downloadResult = await evaluate(`const link = [...document.querySelectorAll('a[data-evidence-download]')]
+      .find(item => item.href.endsWith(arguments[0] + '/attachment'));
+    if (!link) return { found: false };
+    const response = await fetch(link.href);
+    return { found: true, href: link.getAttribute('href'), status: response.status,
+      disposition: response.headers.get('content-disposition'), body: await response.text() };`, uploaded.body.id)
+  assert.equal(downloadResult.found, true)
+  assert.equal(downloadResult.status, 200)
+  assert.match(downloadResult.href, new RegExp('/api/evidences/' + uploaded.body.id + '/attachment$'))
+  assert.match(downloadResult.disposition, /attachment/)
+  assert.match(downloadResult.body, /prueba funcional/)
+  await click('#clear-filters')
+  await shown('#filters')
+  await type('#filters [name=q]', 'TC-009')
+  await click('#filters button[type=submit]')
+  await until(() => evaluate('return document.querySelector("#evidence-content")?.textContent.includes("TC-009")'),
+    'La búsqueda por ID de caso no encontró las evidencias')
+  await evaluate(`window.__originalFetch = window.fetch;
+    window.fetch = (input, options) => String(input).startsWith('/api/evidences?')
+      ? Promise.resolve(new Response(JSON.stringify({ error: 'Error de búsqueda de prueba' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }))
+      : window.__originalFetch(input, options);`)
+  await click('#filters button[type=submit]')
+  await shown('#evidence-alert')
+  assert.equal(await evaluate('return document.querySelector("#evidence-alert").textContent'), 'Error de búsqueda de prueba')
+  assert.equal(await evaluate('return Boolean(document.querySelector("#filters"))'), true)
+  assert.equal(await evaluate('return document.querySelector("#evidence-content").textContent.trim()'), '')
+  await evaluate('window.fetch = window.__originalFetch; delete window.__originalFetch;')
   await click('#matrix-evidence')
   await shown('#evidence-form')
+  assert.equal(await evaluate('return document.querySelector("#evidence-attachment")?.accept.includes(".docx")'), true)
   assert.deepEqual(await evaluate(`const form = document.querySelector('#evidence-form');
     return ['project', 'cycle', 'caseId', 'variant'].map(name => {
       const input = form.elements[name];
@@ -187,9 +237,13 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#export-form button[type=submit]')
   await shown('#modal a[href$="/file"]')
   await click('#close-dialog')
-  await until(() => evaluate(`return [...document.querySelectorAll('main tbody tr')].some(row =>
-    row.cells[0].textContent.includes('Reporte QA') && row.cells[1].textContent === 'XLSX' && row.cells[3].textContent === '2');`),
-  'La bandeja no mostró el reporte con las dos evidencias del laboratorio')
+  await click('[data-view=reports]')
+  let reportRows = []
+  await until(async () => {
+    reportRows = await evaluate(`return [...document.querySelectorAll('main tbody tr')].map(row =>
+      [...row.cells].map(cell => cell.innerText.trim()));`)
+    return reportRows.some(row => row[0]?.includes('Reporte QA') && row[1] === 'XLSX' && row[3] === '3')
+  }, async () => 'La bandeja no mostró el reporte con las tres evidencias del laboratorio: ' + JSON.stringify(reportRows))
   await click('[data-view=functional]')
   await shown('#edit-lab')
   await click('#edit-lab')
@@ -203,7 +257,7 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#project-form button.primary')
   await until(() => evaluate('return document.querySelector("main").textContent.includes("Proyecto renombrado")'),
     'El proyecto no se renombró')
-  assert.equal(await evaluate('return document.querySelector("[data-case-evidence]").textContent'), 'Ver 2')
+  assert.equal(await evaluate('return document.querySelector("[data-case-evidence]").textContent'), 'Ver 3')
   await click('[data-view=dashboard]')
   await shown('#dashboard-filters')
   const dashboardLab = await evaluate(`const form = document.querySelector('#dashboard-filters');
@@ -233,9 +287,12 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await shown('#lab-form')
   await click('#close-dialog')
   await click('[data-delete-lab]')
+  await type('#delete-confirmation', 'ELIMINAR')
   await click('#confirm-delete')
-  await until(() => evaluate('return document.querySelector("main .empty")?.textContent === "Todavía no hay laboratorios."'),
-    'El laboratorio sigue en el listado')
+  await until(() => evaluate(`return ![...document.querySelectorAll('main tbody tr')]
+    .some(row => row.textContent.includes('Laboratorio del navegador'));`),
+  'El laboratorio eliminado sigue en el listado')
+  await until(() => evaluate('return !document.querySelector("#modal").open'), 'El diálogo de eliminación sigue abierto')
   await click('[data-view=nonFunctional]')
   await heading('No Funcionales')
   await shown('#new-test-record')
@@ -358,7 +415,7 @@ test('el administrador cambia el estado de una plantilla desde el editor y gesti
   await shown('[data-view=evidences]')
 })
 
-test('la plantilla tipo 2 asigna un valor seleccionado y reconoce un monto nuevo al reabrirla', async () => {
+test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas principales', async () => {
   await webdriver(session + '/cookie', 'DELETE')
   await webdriver(session + '/url', 'POST', { url: origin })
   await login('admin@evitest.test', 'EvitestDemo2026!')
@@ -455,4 +512,50 @@ test('la plantilla tipo 2 asigna un valor seleccionado y reconoce un monto nuevo
   await until(() => evaluate(`return !document.querySelector('#modal').open
     && [...document.querySelectorAll('main tbody tr')].some(row => row.textContent.includes('Monto Regex · navegador')
       && row.textContent.includes('Tipo 3'));`), 'La plantilla Regex no quedó guardada como Tipo 3')
+
+  await click('#profile')
+  await shown('#preferences-form [name=language]')
+  await click('#preferences-form [name=language] option[value=en]')
+  await click('#preferences-form button[type=submit]')
+  await heading('My account')
+  assert.equal(await evaluate('return document.documentElement.lang'), 'en')
+
+  for (const [view, title] of [
+    ['dashboard', 'Dashboard'], ['functional', 'Functional tests'], ['nonFunctional', 'Non-functional tests'],
+    ['security', 'Security'], ['templates', 'OCR templates'], ['audit', 'Audit'], ['users', 'Users']
+  ]) {
+    await click('[data-view="' + view + '"]')
+    await heading(title)
+  }
+
+  await click('[data-view=evidences]')
+  await heading('Evidence')
+  const evidenceText = await evaluate('return document.querySelector("main").innerText')
+  assert.match(evidenceText, /Record evidence/)
+  assert.match(evidenceText, /Evidence inbox/)
+  assert.match(evidenceText, /Advanced filters/)
+  assert.equal(await evaluate('return document.querySelector("#filters [name=q]").placeholder'),
+    'Case, variant, name, reference number, project, store, total...')
+
+  await click('[data-view=reports]')
+  await heading('Reports')
+  const reportText = await evaluate('return document.querySelector("main").innerText')
+  assert.match(reportText, /Find and download files generated for your tests\./)
+  assert.match(reportText, /Report by project or lab/)
+  assert.match(reportText, /Group by/)
+  assert.match(reportText, /Created from/)
+  assert.match(reportText, /Created to/)
+
+  await click('#profile')
+  await heading('My account')
+  await click('#preferences-form [name=language] option[value=es]')
+  await click('#preferences-form button[type=submit]')
+  await heading('Mi cuenta')
+  assert.equal(await evaluate('return document.documentElement.lang'), 'es')
+  await click('[data-view=evidences]')
+  await heading('Evidencias')
+  assert.equal((await evaluate('return document.querySelector("main").innerText')).includes('Bandeja de evidencias'), true)
+  await click('[data-view=reports]')
+  await heading('Reportes')
+  assert.equal((await evaluate('return document.querySelector("main").innerText')).includes('Reporte por proyecto o laboratorio'), true)
 })

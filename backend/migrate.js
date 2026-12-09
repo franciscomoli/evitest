@@ -7,8 +7,13 @@ import * as executionLabs from './migrations/003-execution-labs.js'
 import * as nonFunctionalDetail from './migrations/004-non-functional-detail.js'
 import * as functionalCaseContext from './migrations/005-functional-case-context.js'
 import * as highVolumeIndexes from './migrations/006-high-volume-indexes.js'
+import * as evidenceAttachments from './migrations/007-evidence-attachments.js'
+import * as documentOnlyEvidence from './migrations/008-document-only-evidence.js'
+import * as functionalLabCreated from './migrations/009-functional-lab-created.js'
+import * as userLanguage from './migrations/010-user-language.js'
 
-const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail, functionalCaseContext, highVolumeIndexes]
+const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail, functionalCaseContext,
+  highVolumeIndexes, evidenceAttachments, documentOnlyEvidence, functionalLabCreated, userLanguage]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()
