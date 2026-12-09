@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Worker } from 'node:worker_threads'
-import { Document, HeadingLevel, ImageRun, Packer, Paragraph } from 'docx'
+import { BorderStyle, Document, HeadingLevel, ImageRun, PageOrientation, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx'
 import ExcelJS from 'exceljs'
 import sharp from 'sharp'
 
@@ -426,4 +426,67 @@ export async function makeReport(rows, format, group, origin, imageFor) {
     }
   }
   return Packer.toBuffer(new Document({ sections: [{ children }] }))
+}
+
+export async function makeExecutionSummaryReport(cases, format, { project, lab }) {
+  const counts = Object.fromEntries(['Aprobado', 'Fallido', 'Pendiente'].map(status => [status, 0]))
+  for (const item of cases) counts[item.outcome] = (counts[item.outcome] || 0) + 1
+  const statuses = ['Aprobado', 'Fallido', 'Pendiente']
+  if (format === 'xlsx') {
+    const workbook = new ExcelJS.Workbook()
+    const sheet = workbook.addWorksheet('Resumen de ejecución')
+    sheet.columns = [
+      { key: 'status', header: 'Estado', width: 18 }, { key: 'caseId', header: 'ID de caso', width: 18 },
+      { key: 'variant', header: 'Variante', width: 18 }, { key: 'name', header: 'Caso de prueba', width: 48 },
+      { key: 'evidenceCount', header: 'Evidencias', width: 14 }
+    ]
+    sheet.mergeCells('A1:E1')
+    sheet.getCell('A1').value = 'Resumen de ejecución de pruebas'
+    sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }
+    sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF315844' } }
+    sheet.addRow(['Proyecto', project])
+    sheet.addRow(['Laboratorio', lab || 'Todos los laboratorios del proyecto'])
+    sheet.addRow(['Generado', new Date().toLocaleString('es-CL')])
+    sheet.addRow([])
+    sheet.addRow(['Resumen por estado'])
+    sheet.addRow(['Estado', 'Casos'])
+    for (const status of statuses) sheet.addRow([status, counts[status]])
+    sheet.addRow(['Total', cases.length])
+    sheet.addRow([])
+    sheet.addRow(['Matriz por estado de ejecución'])
+    const header = sheet.addRow(['Estado', 'ID de caso', 'Variante', 'Caso de prueba', 'Evidencias'])
+    header.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF315844' } }
+    const order = new Map(statuses.map((status, index) => [status, index]))
+    for (const item of [...cases].sort((a, b) => order.get(a.outcome) - order.get(b.outcome)
+      || String(a.caseId).localeCompare(String(b.caseId), 'es'))) {
+      sheet.addRow([item.outcome, item.caseId, item.variant || '—', item.name || '—', Number(item.evidenceCount)])
+    }
+    sheet.views = [{ state: 'frozen', ySplit: 14 }]
+    return Buffer.from(await workbook.xlsx.writeBuffer())
+  }
+
+  const borders = { top: { style: BorderStyle.SINGLE, color: 'D8E2DA' }, bottom: { style: BorderStyle.SINGLE, color: 'D8E2DA' },
+    left: { style: BorderStyle.SINGLE, color: 'D8E2DA' }, right: { style: BorderStyle.SINGLE, color: 'D8E2DA' } }
+  const cell = (text, header = false) => new TableCell({
+    borders,
+    shading: header ? { fill: '315844' } : undefined,
+    children: [new Paragraph({ children: [new TextRun({ text: String(text ?? '—'), ...(header ? { color: 'FFFFFF', bold: true } : {}) })] })]
+  })
+  const table = rows => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows })
+  const summaryRows = [new TableRow({ children: [cell('Estado', true), cell('Casos', true)] }),
+    ...statuses.map(status => new TableRow({ children: [cell(status), cell(counts[status])] })),
+    new TableRow({ children: [cell('Total', true), cell(cases.length, true)] })]
+  const order = new Map(statuses.map((status, index) => [status, index]))
+  const matrixRows = [new TableRow({ tableHeader: true, children: ['Estado', 'ID de caso', 'Variante', 'Caso de prueba', 'Evidencias']
+    .map(value => cell(value, true)) }), ...[...cases].sort((a, b) => order.get(a.outcome) - order.get(b.outcome)
+      || String(a.caseId).localeCompare(String(b.caseId), 'es')).map(item => new TableRow({ children: [
+        cell(item.outcome), cell(item.caseId), cell(item.variant || '—'), cell(item.name || '—'), cell(Number(item.evidenceCount))
+      ] }))]
+  const children = [new Paragraph({ text: 'Resumen de ejecución de pruebas', heading: HeadingLevel.TITLE }),
+    new Paragraph('Proyecto: ' + project), new Paragraph('Laboratorio: ' + (lab || 'Todos los laboratorios del proyecto')),
+    new Paragraph('Generado: ' + new Date().toLocaleString('es-CL')),
+    new Paragraph({ text: 'Resumen por estado', heading: HeadingLevel.HEADING_1 }), table(summaryRows),
+    new Paragraph({ text: 'Matriz por estado de ejecución', heading: HeadingLevel.HEADING_1 }), table(matrixRows)]
+  return Packer.toBuffer(new Document({ sections: [{ properties: { page: { size: { orientation: PageOrientation.LANDSCAPE } } }, children }] }))
 }

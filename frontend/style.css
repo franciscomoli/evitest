@@ -75,6 +75,9 @@ p { color: var(--muted); }
 .hero > div { flex: 1; }
 .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 17px; margin-bottom: 17px; }
 .toolbar { justify-content: space-between; }
+.evidence-search-toolbar { align-items: end; justify-content: flex-start; }
+.evidence-search-toolbar .grow { flex: 1 1 300px; }
+.evidence-search-toolbar > button { align-self: end; }
 .toolbar form { width: 100%; }
 .grow { flex: 1; min-width: min(100%, 205px); }
 label { display: grid; gap: 5px; color: var(--ink); font-weight: 640; font-size: .88rem; }

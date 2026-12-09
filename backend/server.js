@@ -6,7 +6,7 @@ import helmet from 'helmet'
 import multer from 'multer'
 import sanitizeHtml from 'sanitize-html'
 import sharp from 'sharp'
-import { exportImage, isTextTemplate, labels, makeReport, mapMobileRecognition, recognizableImage, recognize, results, scrub, templateFields, types } from './documents.js'
+import { exportImage, isTextTemplate, labels, makeExecutionSummaryReport, makeReport, mapMobileRecognition, recognizableImage, recognize, results, scrub, templateFields, types } from './documents.js'
 import { createDatabase } from './database.js'
 import { associateCase, lockProject, refreshExecutionResult, resolveExecution, resolveProject } from './execution-model.js'
 import { migrate, requireMigrations } from './migrate.js'
@@ -75,8 +75,12 @@ function recordPresence(token, userId) {
 }
 
 function onlineUserCount() {
+  return onlineUserIds().size
+}
+
+function onlineUserIds() {
   prunePresence(Date.now())
-  return new Set(Array.from(activeSessions.values(), session => session.userId)).size
+  return new Set(Array.from(activeSessions.values(), session => session.userId))
 }
 
 function requestOrigin(req) {
@@ -1537,30 +1541,60 @@ app.delete('/api/evidences/:id', admin, async (req, res) => {
 
 let activeReport = false
 app.post('/api/reports', edit, async (req, res) => {
-  const { format, group, privacy, filters, ids, name } = req.body ?? {}
-  if (!['xlsx', 'docx'].includes(format) || !['caseId', 'type', 'date'].includes(group)
-    || !['masked', 'omit', 'adjusted'].includes(privacy)
+  const { format, group, privacy, filters, ids, name, summary = false } = req.body ?? {}
+  if (!['xlsx', 'docx'].includes(format) || (summary !== true && summary !== false)
+    || (!summary && (!['caseId', 'type', 'date'].includes(group) || !['masked', 'omit', 'adjusted'].includes(privacy)))
     || (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.length > 100 || !ids.every(uuid)))
     || typeof name !== 'string' || !name.trim() || name.length > 120) fail(400, 'Configuración de reporte inválida.')
+  if (summary && (ids !== undefined || !filters || typeof filters !== 'object'
+    || Array.isArray(filters) || !uuid(filters.projectId) || (filters.labId && !uuid(filters.labId)))) {
+    fail(400, 'Selecciona un proyecto o laboratorio válido para el resumen.')
+  }
   if (activeReport) fail(429, 'Hay un reporte en curso. Reintenta en unos segundos.')
   activeReport = true
   const id = randomUUID()
   try {
-    const rows = await search(filters, ids)
-    if (!rows.length) fail(400, 'No hay evidencias para exportar.')
-    if (ids && rows.length !== new Set(ids).size) fail(409, 'Cambió la selección. Vuelve a seleccionar las evidencias.')
-    if (rows.length > 100) fail(400, 'Acota la selección a un máximo de 100 evidencias por reporte.')
-    const data = await makeReport(rows, format, group, origin.origin, async item => {
-      if (privacy === 'omit' || (privacy === 'masked' && !item.masks.length)) return null
-      const row = await evidence(item.id, 'id,adjusted,revision')
-      if (row.revision !== item.revision) fail(409, 'Cambió una evidencia. Vuelve a generar el reporte.')
-      if (!row.adjusted) return null
-      return exportImage(open(row.adjusted, row.id + ':adjusted'), item.masks)
-    })
+    let rows
+    let reportGroup = group
+    let data
+    if (summary) {
+      const summaryArgs = [filters.projectId]
+      const labClause = filters.labId ? ' AND l.id=?' : ''
+      if (filters.labId) summaryArgs.push(filters.labId)
+      rows = (await pool.execute(`${matrixCaseResults()}
+        SELECT l.project,l.cycle,c.case_id AS caseId,c.variant,c.name,r.evidenceCount,r.outcome
+        FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
+        JOIN qa_functional_labs l ON l.id=c.lab_id
+        WHERE l.project_id=?${labClause}
+        ORDER BY FIELD(r.outcome,'Aprobado','Fallido','Pendiente'),l.cycle,c.case_id,c.variant`, summaryArgs))[0]
+      if (filters.labId && !rows.length) {
+        const [[lab]] = await pool.execute('SELECT id FROM qa_functional_labs WHERE id=? AND project_id=?', [filters.labId, filters.projectId])
+        if (!lab) fail(400, 'El laboratorio no pertenece al proyecto seleccionado.')
+      }
+      const [[project]] = await pool.execute('SELECT name FROM qa_projects WHERE id=?', [filters.projectId])
+      const [[lab]] = filters.labId
+        ? await pool.execute('SELECT cycle AS name FROM qa_functional_labs WHERE id=? AND project_id=?', [filters.labId, filters.projectId])
+        : [[null]]
+      if (!project || (filters.labId && !lab)) fail(400, 'Selecciona un proyecto o laboratorio válido para el resumen.')
+      data = await makeExecutionSummaryReport(rows, format, { project: project.name, lab: lab?.name })
+      reportGroup = 'status'
+    } else {
+      rows = await search(filters, ids)
+      if (!rows.length) fail(400, 'No hay evidencias para exportar.')
+      if (ids && rows.length !== new Set(ids).size) fail(409, 'Cambió la selección. Vuelve a seleccionar las evidencias.')
+      if (rows.length > 100) fail(400, 'Acota la selección a un máximo de 100 evidencias por reporte.')
+      data = await makeReport(rows, format, group, origin.origin, async item => {
+        if (privacy === 'omit' || (privacy === 'masked' && !item.masks.length)) return null
+        const row = await evidence(item.id, 'id,adjusted,revision')
+        if (row.revision !== item.revision) fail(409, 'Cambió una evidencia. Vuelve a generar el reporte.')
+        if (!row.adjusted) return null
+        return exportImage(open(row.adjusted, row.id + ':adjusted'), item.masks)
+      })
+    }
     if (data.length > 28 * 1024 * 1024) fail(413, 'El reporte es demasiado grande. Reduce la selección.')
     await transaction(async db => {
       await db.execute('INSERT INTO qa_reports (id,owner,name,format,group_by,items,content) VALUES (?,?,?,?,?,?,?)',
-        [id, req.user.id, scrub(name.trim()), format, group, rows.length, seal(data, id + ':report')])
+        [id, req.user.id, scrub(name.trim()), format, reportGroup, rows.length, seal(data, id + ':report')])
       await audit(db, req.user.id, 'report.create', id)
       await notify(db, req.user.id, 'Reporte ' + format.toUpperCase() + ' listo')
     })
@@ -1580,7 +1614,7 @@ app.get('/api/reports', async (req, res) => {
   const args = []
   if (typeof q === 'string' && q.trim()) { conditions.push('LOCATE(?,name)>0'); args.push(q.trim()) }
   if (['xlsx', 'docx'].includes(format)) { conditions.push('format=?'); args.push(format) }
-  if (['caseId', 'type', 'date'].includes(group)) { conditions.push('group_by=?'); args.push(group) }
+  if (['caseId', 'type', 'date', 'status'].includes(group)) { conditions.push('group_by=?'); args.push(group) }
   if (dateOK(from)) { conditions.push('created>=?'); args.push(from + ' 00:00:00') }
   if (dateOK(to)) { conditions.push('created<DATE_ADD(?,INTERVAL 1 DAY)'); args.push(to) }
   const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : ''
@@ -1686,9 +1720,10 @@ app.get('/api/users', admin, async (req, res) => {
   const paging = pagination(req, total)
   const [rows] = await pool.execute('SELECT id,email,role,enabled FROM qa_users ORDER BY email LIMIT ? OFFSET ?',
     [paging.pageSize, paging.offset])
+  const online = onlineUserIds()
   await audit(pool, req.user.id, 'user.list')
   setPaginationHeaders(res, paging, total)
-  res.json(rows)
+  res.json(rows.map(row => ({ ...row, online: online.has(row.id) })))
 })
 
 function checkAccount(email, password, role) {

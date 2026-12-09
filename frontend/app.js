@@ -9,7 +9,7 @@ const views = { dashboard: 'Dashboard', evidences: 'Evidencias', functional: 'Pr
   reports: 'Reportes', templates: 'Plantillas OCR', audit: 'Auditoría', users: 'Usuarios', account: 'Mi cuenta' }
 const types = ['Boleta', 'Comprobante de pago', 'Nota de crédito', 'Otro', 'Loyalty members view', 'transaction amount view']
 const results = ['Pendiente', 'Aprobado', 'Fallido', 'Bloqueado']
-const groups = { caseId: 'Caso de prueba', type: 'Tipo de documento', date: 'Fecha del documento' }
+const groups = { caseId: 'Caso de prueba', type: 'Tipo de documento', date: 'Fecha del documento', status: 'Estado de ejecución' }
 const fields = {
   name: 'Nombre de la evidencia', type: 'Tipo de documento', folio: 'Folio', date: 'Fecha del documento',
   time: 'Hora', total: 'Total', store: 'Tienda', terminal: 'Caja o terminal', payment: 'Medio de pago',
@@ -79,6 +79,9 @@ const english = {
   'Log en tiempo real': 'Live log', 'Fecha de creación': 'Created on', 'Fecha de la evidencia': 'Evidence date',
   'Hora de la evidencia': 'Evidence time', 'Formato inválido': 'Invalid format',
   'No se encontraron evidencias.': 'No evidence found.', 'No hay evidencias.': 'No evidence.',
+  'Buscar proyecto o laboratorio': 'Search project or lab', 'Nombre del proyecto o laboratorio': 'Project or lab name',
+  'No hay proyectos o laboratorios que coincidan.': 'No matching projects or labs.',
+  'Estado de conexión': 'Connection status', 'En línea': 'Online', 'Desconectado': 'Offline',
   'Confirmar': 'Confirm', 'Rechazar': 'Reject', 'Pendiente de confirmación': 'Pending confirmation',
   'Aprobado y confirmado': 'Passed and confirmed', 'Español': 'Spanish', 'Tu cuenta': 'Your account',
   'Identificador de filtro inválido.': 'Invalid filter identifier.', 'Escribe una expresión regular válida.': 'Enter a valid regular expression.',
@@ -162,6 +165,8 @@ const english = {
   'No se encontraron reportes.': 'No reports found.', 'Encuentra y descarga los archivos generados para tus pruebas.': 'Find and download files generated for your tests.',
   'Reporte por proyecto o laboratorio': 'Report by project or lab', 'Reporte': 'Report', 'Formato': 'Format',
   'Agrupación': 'Group by', 'Todas': 'All', 'Creado desde': 'Created from', 'Creado hasta': 'Created to',
+  'Estado de ejecución': 'Execution status',
+  'Resumen de ejecución': 'Execution summary',
   'Nombre': 'Name', 'Acciones': 'Actions', 'Renombrar': 'Rename', 'Renombrar reporte': 'Rename report',
   'Guardar nombre': 'Save name', 'Nombre del reporte': 'Report name', 'Generar reporte': 'Generate report',
   'Evidencias': 'Evidence', 'Seleccionadas (': 'Selected (', 'Resultados filtrados': 'Filtered results',
@@ -314,6 +319,7 @@ let dashboardPage = 1
 let dashboardMetric = ''
 const listPages = { nonFunctional: 1, security: 1, reports: 1, audit: 1, users: 1 }
 let activeLab = ''
+let functionalSearch = ''
 let matrixCaseFilter = 'all'
 let evidenceMatrixContext
 let selected = new Set()
@@ -494,7 +500,7 @@ function control(name, value = '', options, settings = {}) {
 
 const options = (items, text = 'Todos') => ({ '': text, ...Object.fromEntries(items.map(item => [item, item])) })
 function pill(value, count) {
-  const style = ['Confirmada', 'Aprobado', 'Ejecutado'].includes(value) ? 'ok'
+  const style = ['Confirmada', 'Aprobado', 'Ejecutado', 'En línea', 'Online'].includes(value) ? 'ok'
     : ['Pendiente', 'En revisión', 'Bloqueado'].includes(value) ? 'pending' : ['Fallido', 'Fallado'].includes(value) ? 'error' : ''
   return '<span class="pill ' + style + '">' + escape(count === undefined ? value : value + ': ' + count) + '</span>'
 }
@@ -786,7 +792,12 @@ const jiraControl = (name, value, label) => control(name, value, undefined, { la
 
 function renderLabs(labs) {
   const editable = canEdit()
-  const rows = labs.map((lab, index) => '<tr><td data-label="Laboratorio"><button class="link" data-lab="' + escape(lab.id) + '">'
+  const normalizedSearch = functionalSearch.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
+  const matches = labs.map((lab, index) => ({ lab, index })).filter(({ lab }) => {
+    const text = (lab.project + ' ' + lab.cycle).normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
+    return !normalizedSearch || text.includes(normalizedSearch)
+  })
+  const rows = matches.map(({ lab, index }) => '<tr><td data-label="Laboratorio"><button class="link" data-lab="' + escape(lab.id) + '">'
     + escape(lab.cycle) + '</button></td><td data-label="Proyecto">' + escape(lab.project)
     + (lab.jiraProjectUrl ? '<small>' + jiraProjectAnchor(lab.jiraProjectUrl) + '</small>' : '') + '</td>'
     + '<td data-label="Creado">' + dateStamp(lab.created) + '</td><td data-label="Casos">' + lab.caseCount + '</td><td data-label="Avance"><div class="stat-pills">'
@@ -797,8 +808,16 @@ function renderLabs(labs) {
       + '<button class="danger" data-delete-lab="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
   main.innerHTML = heading('Pruebas funcionales', 'Matrices de prueba por proyecto.',
     editable ? '<button class="primary" id="new-lab">Nuevo laboratorio</button>' : '')
-    + '<section class="panel">' + table(['Laboratorio', 'Proyecto', 'Creado', 'Casos', 'Avance', 'Allure', ...(editable ? ['Acciones'] : [])],
-      rows, 'Todavía no hay laboratorios.') + '</section>'
+    + '<section class="panel"><form id="functional-search" class="toolbar evidence-search-toolbar"><label class="grow">Buscar proyecto o laboratorio'
+    + '<input name="q" value="' + escape(functionalSearch) + '" placeholder="Nombre del proyecto o laboratorio"></label><button type="submit">Buscar</button>'
+    + '<button type="button" id="clear-functional-search">Limpiar</button></form>'
+    + table(['Laboratorio', 'Proyecto', 'Creado', 'Casos', 'Avance', 'Allure', ...(editable ? ['Acciones'] : [])],
+      rows, normalizedSearch ? 'No hay proyectos o laboratorios que coincidan.' : 'Todavía no hay laboratorios.') + '</section>'
+  bind($('#functional-search'), () => {
+    functionalSearch = data($('#functional-search')).q.trim()
+    renderLabs(labs)
+  })
+  $('#clear-functional-search').onclick = () => { functionalSearch = ''; renderLabs(labs) }
   for (const button of $$('[data-lab]')) button.onclick = () => {
     activeLab = button.dataset.lab
     matrixCaseFilter = 'all'
@@ -1067,7 +1086,7 @@ function renderEvidence({ items, total }) {
     + (canEdit() ? '<section class="hero"><span class="hero-mark">' + icon('camera') + '</span><div><h2>Registrar evidencia</h2><p>'
       + escape(captureHint) + '</p></div><div class="actions"><button id="matrix-evidence" class="primary">'
       + icon('plus') + 'Nueva evidencia</button></div></section>' : '')
-    + '<section class="panel"><form id="filters"><div class="toolbar"><label class="grow">Buscar evidencia<input name="q" value="' + escape(filters.q) + '" placeholder="Caso, variante, nombre, folio, proyecto, tienda, total..."></label><button type="submit">Buscar</button>' + clearFiltersButton('clear-filters', Object.values(filters).some(Boolean)) + '</div>'
+    + '<section class="panel"><form id="filters"><div class="toolbar evidence-search-toolbar"><label class="grow">Buscar evidencia<input name="q" value="' + escape(filters.q) + '" placeholder="Caso, variante, nombre, folio, proyecto, tienda, total..."></label><button type="submit">Buscar</button>' + clearFiltersButton('clear-filters', Object.values(filters).some(Boolean)) + '</div>'
     + '<details' + (advancedOpen ? ' open' : '') + '><summary>' + 'Filtros avanzados</summary><div class="grid filters">' + advanced + '</div></details></form></section>'
     + '<section class="panel evidence-panel"><div class="heading"><div><h2>Bandeja de evidencias</h2><p>' + total + ' ' + (total === 1 ? 'evidencia' : 'evidencias') + '</p></div>'
     + (canEdit() ? '<button id="export" type="button">' + icon('export') + '<span>Exportar</span></button>' : '') + '</div>'
@@ -1125,22 +1144,24 @@ function renderEvidence({ items, total }) {
   countSelection()
 }
 
-function reportDialog(title, scopeControls, resolveScope, afterCreate) {
+function reportDialog(title, scopeControls, resolveScope, afterCreate, summary = false) {
   openDialog(title, '<form class="stack" id="export-form">'
-    + control('name', 'Reporte QA', undefined, { label: 'Nombre del reporte', required: true })
+    + control('name', summary ? 'Resumen de ejecución' : 'Reporte QA', undefined, { label: 'Nombre del reporte', required: true })
     + scopeControls
     + control('format', 'docx', { docx: 'Word (.docx)', xlsx: 'Excel (.xlsx)' }, { label: 'Formato' })
-    + control('group', 'caseId', groups, { label: 'Agrupar por' })
-    + '<div id="privacy">'
-    + control('privacy', 'masked', { masked: 'Incluir solo imágenes con zonas ocultas', adjusted: 'Incluir imágenes revisadas', omit: 'Omitir todas las imágenes' }, { label: 'Privacidad de las imágenes' })
-    + '<p class="helper">Las zonas marcadas siempre se cubren. Usa imágenes revisadas para incluir también las que no requieren zonas ocultas.</p></div>'
+    + (summary ? '' : control('group', 'caseId', { caseId: groups.caseId, type: groups.type, date: groups.date }, { label: 'Agrupar por' })
+      + '<div id="privacy">'
+      + control('privacy', 'masked', { masked: 'Incluir solo imágenes con zonas ocultas', adjusted: 'Incluir imágenes revisadas', omit: 'Omitir todas las imágenes' }, { label: 'Privacidad de las imágenes' })
+      + '<p class="helper">Las zonas marcadas siempre se cubren. Usa imágenes revisadas para incluir también las que no requieren zonas ocultas.</p></div>')
     + '<button class="primary" type="submit">' + icon('export') + 'Generar reporte</button><p id="export-error" class="error-text" role="alert"></p></form>', true)
   const form = $('#export-form')
-  form.elements.format.onchange = () => { $('#privacy').hidden = form.elements.format.value === 'xlsx' }
+  if ($('#privacy')) form.elements.format.onchange = () => { $('#privacy').hidden = form.elements.format.value === 'xlsx' }
   bind(form, async () => {
     const values = data(form)
     const { name, format, group, privacy } = values
-    const { id } = await api('/reports', { method: 'POST', data: { name, format, group, privacy, ...resolveScope(values) } })
+    const reportData = summary ? { name, format, summary: true, ...resolveScope(values) }
+      : { name, format, group, privacy, ...resolveScope(values) }
+    const { id } = await api('/reports', { method: 'POST', data: reportData })
     if (form.isConnected) {
       openDialog('Reporte listo', '<div class="stack"><p>El archivo está disponible en la bandeja de reportes.</p><a class="button primary" href="' + reportLink(id) + '">' + icon('export') + 'Descargar reporte</a></div>', true)
     }
@@ -1173,9 +1194,10 @@ async function projectReportDialog() {
     ({ project, lab }) => {
       const selectedLab = labs.find(item => item.id === lab && item.project === project)
       if (!projects.includes(project) || (lab && !selectedLab)) throw new Error('Selecciona un proyecto y laboratorio válidos.')
-      return { filters: selectedLab ? { labId: selectedLab.id } : { projectId: labs.find(item => item.project === project).projectId } }
+      return { filters: selectedLab ? { projectId: selectedLab.projectId, labId: selectedLab.id }
+        : { projectId: labs.find(item => item.project === project).projectId } }
     },
-    () => { if (current === 'reports') load() })
+    () => { if (current === 'reports') load() }, true)
   const projectSelect = form.elements.project
   const labSelect = form.elements.lab
   function updateLabs() {
@@ -1336,10 +1358,10 @@ async function stopRuntimeLogging() {
 
 function renderUsers({ items, total, page, pageSize }) {
   const rows = items.map(item => '<tr><td>' + escape(item.email) + '</td><td>' + escape(roles[item.role]) + '</td><td>'
-    + pill(item.enabled ? 'Activa' : 'Deshabilitada') + '</td><td>'
+    + pill(item.enabled ? 'Activa' : 'Deshabilitada') + '</td><td>' + pill(item.online ? 'En línea' : 'Desconectado') + '</td><td>'
     + (item.id === user.id ? 'Tu cuenta' : '<button data-account="' + item.id + '">Administrar</button>') + '</td></tr>')
   main.innerHTML = heading('Usuarios', 'Gestiona los accesos y permisos del espacio QA.', '<button class="primary" id="add-user">' + icon('plus') + 'Nuevo usuario</button>')
-    + '<section class="panel">' + table(['Correo', 'Rol', 'Cuenta', 'Acciones'], rows, 'No hay usuarios.')
+    + '<section class="panel">' + table(['Correo', 'Rol', 'Cuenta', 'Estado de conexión', 'Acciones'], rows, 'No hay usuarios.')
     + pageControls('users', page, total, pageSize) + '</section>'
   bindPageControls('users', 'users', 'users')
   $('#add-user').onclick = () => accountDialog()
@@ -1412,6 +1434,7 @@ async function refreshNotifications() {
     const presence = $('#online-count')
     presence.hidden = !admin() || onlineCount === undefined
     if (!presence.hidden) presence.textContent = 'Online: ' + onlineCount
+    if (admin() && current === 'users' && !modal.open) await load('users')
   } catch { /* La bandeja muestra errores al abrirse. */ }
 }
 
