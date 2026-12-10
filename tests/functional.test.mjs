@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { before, test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { Document, Packer, Paragraph } from 'docx'
+import ExcelJS from 'exceljs'
 import sharp from 'sharp'
 
 const origin = process.env.TEST_ORIGIN
@@ -718,17 +719,21 @@ test('administración de cuentas valida altas, duplicados y revoca sesiones al c
   const path = '/users/' + id
   await admin('/users', 409, { method: 'POST', data: { ...account, email: account.email.toUpperCase() } })
   const users = await (await admin('/users')).json()
-  assert.deepEqual(users.find(item => item.id === id), { id, email: account.email, role: 'editor', enabled: 1 })
+  assert.deepEqual(users.find(item => item.id === id), { id, email: account.email, role: 'editor', enabled: 1, online: false })
   const presence = async account => (await (await account('/notifications')).json()).onlineCount
   const connected = await presence(admin)
   const session = await login(credentials)
   const secondSession = await login(credentials)
+  const connectedUsers = await (await admin('/users')).json()
+  assert.equal(connectedUsers.find(item => item.id === id)?.online, true)
   assert.equal(await presence(admin), connected + 1)
   assert.equal(await presence(viewer), undefined)
   await secondSession('/logout', 204, { method: 'POST' })
   assert.equal(await presence(admin), connected + 1)
   await editor(path, 403, { method: 'PATCH', data: { role: 'viewer', enabled: true } })
   await admin(path, 204, { method: 'PATCH', data: { role: 'viewer', enabled: true } })
+  const revokedUsers = await (await admin('/users')).json()
+  assert.equal(revokedUsers.find(item => item.id === id)?.online, false)
   assert.equal(await presence(admin), connected)
   await session('/me', 401)
   const reader = await login(credentials)
@@ -738,4 +743,68 @@ test('administración de cuentas valida altas, duplicados y revoca sesiones al c
   assert.equal(await presence(admin), connected)
   await reader('/me', 401)
   await client()('/login', 401, { method: 'POST', data: credentials })
+})
+
+test('el reporte resumen por proyecto y laboratorio incluye conteos y matriz por estado', async () => {
+  const project = 'Proyecto resumen ' + randomUUID()
+  const cycle = 'REGRESION'
+  const { id: labId } = await (await editor('/functional-labs', 201, {
+    method: 'POST', data: { project, cycle }
+  })).json()
+  const cases = [
+    { caseId: 'TC-RES-01', name: 'Caso aprobado', outcome: 'Aprobado', status: 'Confirmada', evidenceCount: 2 },
+    { caseId: 'TC-RES-02', name: 'Caso fallido', outcome: 'Fallido', status: 'Pendiente', evidenceCount: 1 },
+    { caseId: 'TC-RES-03', name: 'Caso pendiente', outcome: null, status: null, evidenceCount: 0 }
+  ]
+  for (const item of cases) {
+    await editor('/functional-labs/' + labId + '/cases', 201, { method: 'POST', data: {
+      caseId: item.caseId, name: item.name, steps: '', expected: ''
+    } })
+    if (item.outcome) {
+      const evidence = { project, cycle, caseId: item.caseId, name: item.name, type: 'Boleta',
+        result: item.outcome, status: item.status }
+      for (let index = 0; index < item.evidenceCount; index++) {
+        await editor('/evidences', 201, { method: 'POST', data: upload('data', JSON.stringify(evidence), 'original') })
+      }
+    }
+  }
+
+  const invalidScope = { name: 'Resumen inválido', summary: true, format: 'xlsx', filters: { labId } }
+  await editor('/reports', 400, { method: 'POST', data: invalidScope })
+  const wrongProject = { ...invalidScope, filters: { projectId: randomUUID(), labId } }
+  await editor('/reports', 400, { method: 'POST', data: wrongProject })
+
+  const reportIds = []
+  for (const format of ['xlsx', 'docx']) {
+    const response = await editor('/reports', 201, { method: 'POST', data: {
+      name: 'Resumen funcional ' + format, summary: true, format,
+      filters: { projectId: (await (await viewer('/functional-labs')).json()).find(item => item.id === labId).projectId, labId }
+    } })
+    const { id } = await response.json()
+    reportIds.push(id)
+    const list = await (await editor('/reports?group=status')).json()
+    const entry = list.find(item => item.id === id)
+    assert.deepEqual([entry.group_by, entry.items], ['status', 3])
+    const file = Buffer.from(await (await editor('/reports/' + id + '/file')).arrayBuffer())
+    assert.equal(file.subarray(0, 4).toString('hex'), '504b0304')
+    if (format === 'xlsx') {
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(file)
+      const sheet = workbook.getWorksheet('Resumen de ejecución')
+      assert.equal(sheet.getCell('A1').value, 'Resumen de ejecución de pruebas')
+      assert.equal(sheet.getCell('B2').value, project)
+      assert.equal(sheet.getCell('B3').value, cycle)
+      assert.deepEqual([sheet.getCell('A8').value, sheet.getCell('B8').value,
+        sheet.getCell('A9').value, sheet.getCell('B9').value,
+        sheet.getCell('A10').value, sheet.getCell('B10').value,
+        sheet.getCell('A11').value, sheet.getCell('B11').value],
+      ['Aprobado', 1, 'Fallido', 1, 'Pendiente', 1, 'Total', 3])
+      assert.deepEqual([sheet.getCell('A15').value, sheet.getCell('B15').value, sheet.getCell('D15').value],
+        ['Aprobado', 'TC-RES-01', 'Caso aprobado'])
+      assert.deepEqual([sheet.getCell('A16').value, sheet.getCell('A17').value], ['Fallido', 'Pendiente'])
+    }
+  }
+  await viewer('/reports?group=status').then(async response => {
+    assert.ok((await response.json()).some(item => reportIds.includes(item.id)))
+  })
 })

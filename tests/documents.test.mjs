@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import ExcelJS from 'exceljs'
 import sharp from 'sharp'
-import { exportImage, extract, makeReport, mapMobileRecognition, recognizableImage, recognize, scrub } from '../backend/documents.js'
+import { exportImage, extract, makeExecutionSummaryReport, makeReport, mapMobileRecognition, recognizableImage, recognize, scrub } from '../backend/documents.js'
 
 test('una plantilla desde texto vuelve a extraer valores nuevos y deja ambigüedades para revisión', async () => {
   const template = { type: 'Boleta', regions: [
@@ -127,6 +127,8 @@ test('acepta formatos JPEG y WebP de una sola imagen', async () => {
     const buffer = await sharp(options).toFormat(format).toBuffer()
     assert.equal((await recognizableImage(buffer)).mime, 'image/' + format)
   }
+  const animatedWebp = Buffer.from('UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAEAAAEAAGQAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAEAAAEAAGQAAABWUDhMDwAAAC8BQAAAB9D/iP4HIqL/AQA=', 'base64')
+  await assert.rejects(recognizableImage(animatedWebp), /JPG, PNG o WebP/)
 })
 
 test('aplica la máscara de privacidad solo sobre el área elegida al exportar', async () => {
@@ -154,6 +156,38 @@ test('el Excel agrupa por caso, conserva el folio y enlaza la evidencia', async 
   })
 })
 
+test('el Excel de resumen cuenta estados y ordena la matriz por resultado y caso', async () => {
+  const cases = [
+    { outcome: 'Pendiente', caseId: 'TC-3', variant: '', name: '', evidenceCount: 0 },
+    { outcome: 'Aprobado', caseId: 'TC-9', variant: 'POS', name: 'Caso Z', evidenceCount: 1 },
+    { outcome: 'Fallido', caseId: 'TC-2', variant: '', name: 'Caso fallido', evidenceCount: 2 },
+    { outcome: 'Aprobado', caseId: 'TC-1', variant: '', name: 'Caso A', evidenceCount: 3 }
+  ]
+  const bytes = await makeExecutionSummaryReport(cases, 'xlsx', { project: 'Salesforce', lab: 'REGRESION' })
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(bytes)
+  const sheet = workbook.getWorksheet('Resumen de ejecución')
+  assert.equal(sheet.getCell('A1').value, 'Resumen de ejecución de pruebas')
+  assert.deepEqual([sheet.getCell('B2').value, sheet.getCell('B3').value], ['Salesforce', 'REGRESION'])
+  assert.deepEqual([sheet.getCell('A8').value, sheet.getCell('B8').value,
+    sheet.getCell('A9').value, sheet.getCell('B9').value,
+    sheet.getCell('A10').value, sheet.getCell('B10').value,
+    sheet.getCell('A11').value, sheet.getCell('B11').value],
+  ['Aprobado', 2, 'Fallido', 1, 'Pendiente', 1, 'Total', 4])
+  assert.deepEqual([sheet.getCell('A15').value, sheet.getCell('B15').value, sheet.getCell('C15').value,
+    sheet.getCell('D15').value, sheet.getCell('E15').value], ['Aprobado', 'TC-1', '—', 'Caso A', 3])
+  assert.deepEqual([sheet.getCell('A16').value, sheet.getCell('B16').value], ['Aprobado', 'TC-9'])
+  assert.deepEqual([sheet.getCell('A17').value, sheet.getCell('A18').value], ['Fallido', 'Pendiente'])
+})
+
+test('el Word de resumen incluye la matriz y admite un proyecto sin laboratorio específico', async () => {
+  const bytes = await makeExecutionSummaryReport([
+    { outcome: 'Aprobado', caseId: 'TC-1', variant: '', name: 'Caso aprobado', evidenceCount: 1 }
+  ], 'docx', { project: 'Salesforce' })
+  assert.equal(bytes.subarray(0, 4).toString('hex'), '504b0304')
+  assert.ok(bytes.length > 1000)
+})
+
 test('Word incluye la imagen disponible y omite la imagen según la configuración de privacidad', async () => {
   const rows = [{ id: 'pos-1', name: 'Venta', caseId: 'TC-01', folio: '204' }]
   const source = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'white' } }).jpeg().toBuffer()
@@ -163,14 +197,15 @@ test('Word incluye la imagen disponible y omite la imagen según la configuraci�
   assert.ok(!withoutImage.includes(Buffer.from('word/media/')))
 })
 
-async function ocrFixture(t, { document = '', crop, tsv = '', failDocument = false } = {}) {
+async function ocrFixture(t, { document = '', crop, tsv = '', failDocument = false, failTsv = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'evitest-test-ocr-'))
   const bin = join(directory, 'ocr-fixture.cjs')
   t.after(() => rm(directory, { recursive: true, force: true }))
   await writeFile(bin, `#!/usr/bin/env node
-const cropMode = process.argv.at(-1) === '7'
-if (cropMode ? ${crop === undefined} : ${failDocument}) process.exit(1)
-process.stdout.write(process.argv.at(-1) === 'tsv' ? ${JSON.stringify(tsv)}
+const mode = process.argv.at(-1)
+const cropMode = mode === '7'
+if (mode === 'tsv' ? ${failTsv} : cropMode ? ${crop === undefined} : ${failDocument}) process.exit(1)
+process.stdout.write(mode === 'tsv' ? ${JSON.stringify(tsv)}
   : cropMode ? ${JSON.stringify(crop ?? '')} : ${JSON.stringify(document)})
 `, { mode: 0o700 })
   const previousBin = process.env.OCR_BIN
@@ -289,4 +324,24 @@ test('la búsqueda por posición ignora SUBTOTAL, marca baja confianza y rechaza
   assert.equal(result.readings[0].review, true)
   assert.equal(result.readings[0].box.x, .5)
   assert.equal(result.fields.folio, '')
+})
+
+test('la posición debajo de la etiqueta se conserva si falla la lectura TSV auxiliar', async t => {
+  const image = await ocrFixture(t, { document: 'BOLETA\nFolio: 900', failTsv: true })
+  const result = await recognize(image, { type: 'Boleta', regions: [
+    { field: 'total', mode: 'position', aliases: ['TOTAL'], direction: 'below', zone: 'any' }
+  ] })
+  assert.equal(result.fields.folio, '900')
+})
+
+test('la posición debajo reconoce un monto alineado con su etiqueta', async t => {
+  const tsv = [
+    [1, 1, 1, 10, 10, 4, 4, 98, 'TOTAL:'],
+    [1, 2, 1, 10, 18, 7, 4, 98, '9.990']
+  ].map(([block, ...row]) => [5, 1, block, 1, ...row].join('\t')).join('\n')
+  const image = await ocrFixture(t, { document: 'TOTAL\n9.990', tsv })
+  const result = await recognize(image, { type: 'Boleta', regions: [
+    { field: 'total', mode: 'position', aliases: ['TOTAL'], direction: 'below', zone: 'any' }
+  ] })
+  assert.equal(result.fields.total, '9.990')
 })

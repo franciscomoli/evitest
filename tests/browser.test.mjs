@@ -97,6 +97,22 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await heading('Laboratorio del navegador')
   await shown('a[href="https://jira.example.test/projects/QA"]')
   assert.equal(await evaluate('return document.querySelector("main").textContent.includes("Los resultados de Allure quedan fuera del conteo.")'), true)
+  await click('#back-labs')
+  await shown('#functional-search')
+  await type('#functional-search [name=q]', 'Proyecto del navegador')
+  await click('#functional-search button[type=submit]')
+  await until(() => evaluate(`const rows = [...document.querySelectorAll('main tbody tr')];
+    return rows.length === 1 && rows[0].textContent.includes('Proyecto del navegador');`),
+  'La búsqueda funcional no encontró el proyecto')
+  await type('#functional-search [name=q]', 'Laboratorio que no existe')
+  await click('#functional-search button[type=submit]')
+  await until(() => evaluate(`return document.querySelector('main').textContent.includes('No hay proyectos o laboratorios que coincidan.');`),
+    'La búsqueda funcional no mostró el estado vacío')
+  await click('#clear-functional-search')
+  await evaluate(`const row = [...document.querySelectorAll('main tbody tr')]
+    .find(item => item.textContent.includes('Laboratorio del navegador'));
+    row?.querySelector('[data-lab]')?.click();`)
+  await heading('Laboratorio del navegador')
   await click('#new-case')
   await type('#case-form [name=caseId]', 'TC-009')
   await type('#case-form [name=name]', 'Compra funcional')
@@ -227,6 +243,9 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await shown('#project-report')
   await click('#project-report')
   await shown('#export-form [name=project]')
+  assert.equal(await visible('#export-form [name=group]'), false)
+  assert.equal(await visible('#export-form [name=privacy]'), false)
+  assert.equal(await evaluate('return document.querySelector("#export-form [name=name]").value'), 'Resumen de ejecución')
   const labChoice = await evaluate(`const form = document.querySelector('#export-form');
     form.elements.project.value = 'Proyecto del navegador';
     form.elements.project.dispatchEvent(new Event('change'));
@@ -242,8 +261,8 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await until(async () => {
     reportRows = await evaluate(`return [...document.querySelectorAll('main tbody tr')].map(row =>
       [...row.cells].map(cell => cell.innerText.trim()));`)
-    return reportRows.some(row => row[0]?.includes('Reporte QA') && row[1] === 'XLSX' && row[3] === '3')
-  }, async () => 'La bandeja no mostró el reporte con las tres evidencias del laboratorio: ' + JSON.stringify(reportRows))
+    return reportRows.some(row => row[0]?.includes('Resumen de ejecución') && row[1] === 'XLSX' && row[3] === '2')
+  }, async () => 'La bandeja no mostró el reporte resumen del laboratorio: ' + JSON.stringify(reportRows))
   await click('[data-view=functional]')
   await shown('#edit-lab')
   await click('#edit-lab')
@@ -521,11 +540,16 @@ test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas p
   assert.equal(await evaluate('return document.documentElement.lang'), 'en')
 
   for (const [view, title] of [
-    ['dashboard', 'Dashboard'], ['functional', 'Functional tests'], ['nonFunctional', 'Non-functional tests'],
+    ['dashboard', 'Dashboard'], ['functional', 'Functional tests'], ['nonFunctional', 'Non-functional'],
     ['security', 'Security'], ['templates', 'OCR templates'], ['audit', 'Audit'], ['users', 'Users']
   ]) {
     await click('[data-view="' + view + '"]')
     await heading(title)
+    if (view === 'users') {
+      const usersText = await evaluate('return document.querySelector("main").innerText')
+      assert.match(usersText, /Connection status/)
+      assert.match(usersText, /Online/)
+    }
   }
 
   await click('[data-view=evidences]')
@@ -536,6 +560,11 @@ test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas p
   assert.match(evidenceText, /Advanced filters/)
   assert.equal(await evaluate('return document.querySelector("#filters [name=q]").placeholder'),
     'Case, variant, name, reference number, project, store, total...')
+  const searchAlignment = await evaluate(`const input = document.querySelector('#filters [name=q]').getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('#filters .evidence-search-toolbar > button')]
+      .map(button => button.getBoundingClientRect().bottom);
+    return buttons.map(bottom => Math.abs(bottom - input.bottom));`)
+  assert.ok(searchAlignment.every(offset => offset <= 2), 'Los botones no están alineados con el campo de búsqueda')
 
   await click('[data-view=reports]')
   await heading('Reports')

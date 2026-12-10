@@ -10,7 +10,7 @@
     "dev": "node --env-file-if-exists=.env backend/server.js",
     "test": "node --test tests/documents.test.mjs tests/execution-model.test.mjs",
     "test:functional": "sh tests/run-functional.sh",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=backend/documents.js tests/documents.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=backend/documents.js --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 tests/documents.test.mjs",
     "security:deps": "npm audit --audit-level=moderate",
     "security:code": "docker run --rm -v \"$PWD/backend:/src/backend:ro\" -v \"$PWD/frontend:/src/frontend:ro\" -w /src semgrep/semgrep:1.187.0 semgrep scan --config p/javascript --metrics=off --disable-version-check --error backend frontend",
     "security": "status=0; npm run security:deps || status=1; npm run security:code || status=1; exit \"$status\""
