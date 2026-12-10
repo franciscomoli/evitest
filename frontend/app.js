@@ -50,6 +50,15 @@ const english = {
   'Nuevo': 'New', 'Acciones': 'Actions', 'Correo': 'Email', 'Cuenta': 'Account', 'Administrar': 'Manage',
   'Gestiona los accesos y permisos del espacio QA.': 'Manage access and permissions for the QA workspace.',
   'Nuevo usuario': 'New user', 'No hay usuarios.': 'No users.', 'Usuario guardado.': 'User saved.',
+  'Teams': 'Teams', 'Crea equipos y administra a sus integrantes desde cada usuario.': 'Create teams and manage their members from each user.',
+  'Nombre del team': 'Team name', 'Crear team': 'Create team', 'Guardar nombre': 'Save name',
+  'Eliminar team': 'Delete team', 'usuarios': 'users', 'proyectos': 'projects', 'Asignar teams a usuario': 'Assign teams to user',
+  'Usuario': 'User', 'Guardar teams': 'Save teams', 'Equipo del proyecto': 'Project team',
+  'Teams asociados': 'Assigned teams', 'El usuario verá los proyectos de todos los teams seleccionados.': 'The user will see projects from every selected team.',
+  'Sin usuarios asignados': 'No users assigned',
+  'Proyecto': 'Project', 'Team': 'Team', 'Guardar asignación': 'Save assignment', 'Crear proyecto': 'Create project',
+  'Sin equipo': 'No team', 'Selecciona un team': 'Select a team', 'Equipo': 'Team',
+  'Equipo de un proyecto nuevo': 'Team for a new project',
   'Tipo de documento': 'Document type', 'Folio': 'Reference number', 'Fecha del documento': 'Document date',
   'Hora': 'Time', 'Total': 'Total', 'Tienda': 'Store', 'Caja o terminal': 'Register or terminal',
   'Medio de pago': 'Payment method', 'Proyecto': 'Project', 'Ciclo': 'Cycle', 'Variante': 'Variant',
@@ -57,7 +66,8 @@ const english = {
   'Boleta': 'Receipt', 'Comprobante de pago': 'Payment receipt', 'Nota de crédito': 'Credit note', 'Otro': 'Other',
   'Pruebas': 'Tests', 'Funcionales': 'Functional', 'Laboratorio': 'Lab', 'Aprobada': 'Passed', 'Mixto': '',
   'Creado': 'Created', 'Casos': 'Cases', 'Avance': 'Progress', 'Allure': 'Allure', 'Pasados': 'Passed',
-  'Fallidos': 'Failed', 'Pendientes': 'Pending', 'Matriz de prueba': 'Test matrix',
+  'Fallidos': 'Failed', 'Pendientes': 'Pending', 'Casos ejecutados': 'Executed cases',
+  'Origen': 'Source', 'App iOS': 'iOS app', 'Histórico': 'Historical', 'Matriz de prueba': 'Test matrix',
   'Resumen de ejecución de la matriz': 'Test matrix execution summary', 'Volver a laboratorios': 'Back to labs',
   'Nombre de la evidencia': 'Evidence name', 'ID de caso': 'Case ID', 'Identificador': 'Identifier',
   'Últimas evidencias de pruebas.': 'Latest test evidence.', 'Últimas evidencias': 'Latest evidence',
@@ -342,7 +352,7 @@ async function api(path, options = {}) {
   const response = await fetch('/api' + path, {
     method: options.method,
     body: options.data instanceof FormData ? options.data : JSON.stringify(options.data),
-    headers: options.data && !(options.data instanceof FormData) ? { 'Content-Type': 'application/json' } : {}
+    headers: { 'X-EviTest-Client': 'web', ...(options.data && !(options.data instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) }
   })
   if (!response.ok) {
     if (response.status === 401 && path !== '/login') showLogin()
@@ -522,7 +532,8 @@ function bindPageControls(key, stateKey, view) {
   if ($('#' + key + '-next')) $('#' + key + '-next').onclick = () => { listPages[stateKey]++; load(view) }
 }
 
-async function load(view = current) {
+async function load(view = current, options = {}) {
+  const previousScrollY = options.preserveScroll ? window.scrollY : 0
   if (current === 'audit' && view !== 'audit') await stopRuntimeLogging()
   const route = {
     dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage, metric: dashboardMetric }),
@@ -549,6 +560,7 @@ async function load(view = current) {
   if (view !== 'evidences' || !$('#filters')) main.innerHTML = '<p role="status">Cargando…</p>'
   try {
     const response = await api(route)
+    if (view === 'users') response.teams = await api('/teams')
     if (revision !== loadRevision) return
     ;({ dashboard: renderDashboard, functional: activeLab ? renderLab : renderLabs,
       nonFunctional: response => renderTestRecords('non-functional', views.nonFunctional, response),
@@ -556,6 +568,7 @@ async function load(view = current) {
       evidences: renderEvidence, reports: renderReports, audit: renderAudit, users: renderUsers,
       templates: renderTemplates, account: renderAccount })[view](response)
     applyLanguage($('#workspace'))
+    if (options.preserveScroll) requestAnimationFrame(() => window.scrollTo({ top: previousScrollY }))
   } catch (error) {
     if (revision === loadRevision && user && view === 'evidences') {
       if (!$('#filters')) renderEvidence({ items: [], total: 0 })
@@ -669,10 +682,12 @@ function openTestReport(name, url, onBack) {
   }).catch(() => {})
 }
 
-function testRecordDialog(section, categories) {
+async function testRecordDialog(section, categories) {
   const nonFunctional = section === 'non-functional'
+  const dashboard = await api('/dashboard')
+  const projects = Object.fromEntries(dashboard.projectOptions.map(project => [project.name, project.name]))
   openDialog('Nueva prueba', '<form class="dialog-body grid" id="test-record-form">'
-    + control('project', '', undefined, { required: true })
+    + control('project', '', projects, { label: 'Proyecto', required: true })
     + control('name', '', undefined, { label: 'Nombre de la prueba', required: true })
     + (nonFunctional ? '<p><strong>Herramienta</strong><br>k6</p><p><strong>Estado</strong><br>' + pill('Pendiente') + '</p>'
       + control('observations', '', undefined, { type: 'textarea', full: true })
@@ -837,10 +852,19 @@ function deleteLab(lab) {
   })
 }
 
-function labDialog(lab) {
+async function labDialog(lab) {
+  const teams = lab ? [] : await api('/teams')
+  const projectTeams = teams
+  const canCreateInTeam = user.role === 'admin' || projectTeams.length > 0
+  const showTeam = !lab && projectTeams.length > 0 && (user.role === 'admin' || projectTeams.length > 1)
+  const teamId = projectTeams.length === 1 ? projectTeams[0].id : ''
   openDialog(lab ? 'Editar laboratorio' : 'Nuevo laboratorio',
     '<form class="dialog-body grid" id="lab-form">'
     + control('project', lab?.project, undefined, { required: true })
+    + (showTeam ? control('teamId', teamId, Object.fromEntries(projectTeams.map(team => [team.id, team.name])),
+      { label: 'Equipo del proyecto', required: true }) : '')
+    + (showTeam ? '<p class="helper full">Se usa al crear un proyecto nuevo. Si el proyecto ya existe, conserva su equipo actual.</p>' : '')
+    + (!lab && !canCreateInTeam ? '<p class="helper full">Necesitas que un administrador te asigne a un team para crear proyectos y laboratorios.</p>' : '')
     + control('cycle', lab?.cycle, undefined, { label: 'Nombre del laboratorio', required: true })
     + jiraControl('jiraProjectUrl', lab?.jiraProjectUrl, 'URL del proyecto en Jira')
     + allureControl(lab?.allureUrl) + '<div class="actions full"><button type="submit" class="primary">Guardar</button>'
@@ -848,6 +872,8 @@ function labDialog(lab) {
     + '<p class="full error" id="lab-error" role="alert"></p></form>', true)
   const form = $('#lab-form')
   if (lab) form.elements.project.readOnly = true
+  if (!lab && !showTeam && teamId) form.elements.teamId?.remove()
+  if (!lab && !canCreateInTeam) form.querySelector('[type=submit]').disabled = true
   $('#use-example-allure').onclick = () => { form.elements.allureUrl.value = exampleAllure }
   bind(form, async () => {
     const values = data(form)
@@ -880,8 +906,10 @@ function renderLab(lab) {
     else counts.pending++
     return counts
   }, { approved: 0, failed: 0, pending: 0 })
+  const executedCount = lab.cases.filter(item => Number(item.evidenceCount) > 0).length
   const visibleCases = lab.cases.map((item, index) => ({ item, index }))
-    .filter(({ item }) => matrixCaseFilter === 'all' || item.outcome === matrixCaseFilter)
+    .filter(({ item }) => matrixCaseFilter === 'all' || (matrixCaseFilter === 'executed'
+      ? Number(item.evidenceCount) > 0 : item.outcome === matrixCaseFilter))
   const rows = visibleCases.map(({ item, index }) => '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
     + escape(item.name) + '</button>' + (item.jiraTicketUrl ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
@@ -893,7 +921,7 @@ function renderLab(lab) {
   main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
     '<button id="back-labs" class="action-highlight">Volver a laboratorios</button>')
     + '<section class="panel"><h2>Resumen de ejecución de la matriz</h2><dl class="dashboard-stats matrix-summary">'
-    + [['all', 'Casos totales', lab.cases.length], ['Aprobado', 'Pasados', outcomeCounts.approved],
+    + [['all', 'Casos totales', lab.cases.length], ['executed', 'Casos ejecutados', executedCount], ['Aprobado', 'Pasados', outcomeCounts.approved],
       ['Fallido', 'Fallidos', outcomeCounts.failed], ['Pendiente', 'Pendientes', outcomeCounts.pending]]
       .map(([filter, label, value]) => '<div class="panel' + (matrixCaseFilter === filter ? ' selected' : '') + '"><dt>'
         + '<button type="button" class="matrix-stat-button" data-matrix-filter="' + filter + '" aria-pressed="'
@@ -1217,13 +1245,13 @@ function renderReports({ items, total, page, pageSize }) {
     + (admin() ? '<button class="danger" data-remove-report="' + item.id + '">Eliminar</button>' : '') + '</div></td></tr>')
   main.innerHTML = heading('Reportes', 'Encuentra y descarga los archivos generados para tus pruebas.',
     canEdit() ? '<button class="primary" id="project-report">' + icon('plus') + 'Reporte por proyecto o laboratorio</button>' : '')
-    + '<section class="panel"><form id="report-filters" class="stack"><div class="grid filters">'
+    + '<section class="panel"><form id="report-filters" class="stack"><div class="grid filters report-filter-grid">'
     + control('q', reportFilters.q, undefined, { label: 'Nombre' })
     + control('format', reportFilters.format || '', { '': 'Todos', docx: 'Word', xlsx: 'Excel' }, { label: 'Formato' })
-    + control('group', reportFilters.group || '', { '': 'Todas', ...groups }, { label: 'Agrupación' })
     + control('from', reportFilters.from, undefined, { label: 'Creado desde', type: 'date' })
     + control('to', reportFilters.to, undefined, { label: 'Creado hasta', type: 'date' })
-    + '</div><div class="actions"><button type="submit">Buscar</button>' + clearFiltersButton('clear-reports', Object.values(reportFilters).some(Boolean)) + '</div></form></section>'
+    + '<div class="actions report-filter-actions"><button type="submit">Buscar</button>'
+    + clearFiltersButton('clear-reports', Object.values(reportFilters).some(Boolean)) + '</div></div></form></section>'
     + '<section class="panel">' + table(['Reporte', 'Formato', 'Agrupación', 'Evidencias', 'Acciones'], rows, 'No se encontraron reportes.')
     + pageControls('reports', page, total, pageSize) + '</section>'
   bindPageControls('reports', 'reports', 'reports')
@@ -1278,7 +1306,9 @@ function renderAudit({ items, total, page, pageSize, metrics = { totalBytes: 0, 
     'evidence.create.image_file': 'Evidencia creada · imagen y archivo',
     'evidence.attachment.upload': 'Archivo adjunto cargado'
   }
+  const sourceNames = { web: 'Web', ios: 'App iOS', api: 'API', unknown: 'Histórico' }
   const rows = items.map(item => '<tr><td class="cell-nowrap">' + stamp(item.created) + '</td><td>' + escape(item.email || '—') + '</td><td>'
+    + escape(sourceNames[item.source] || item.source || 'Histórico') + '</td><td>'
     + escape(actionNames[item.action] || item.action) + '</td><td>' + escape(item.entity || '—') + '</td></tr>')
   const tables = metrics.tables || []
   const bySize = [...tables].sort((a, b) => b.totalBytes - a.totalBytes)
@@ -1301,7 +1331,7 @@ function renderAudit({ items, total, page, pageSize, metrics = { totalBytes: 0, 
     + (metrics.liveLogsEnabled ? 'danger' : '') + '" aria-pressed="' + Boolean(metrics.liveLogsEnabled) + '">'
     + (metrics.liveLogsEnabled ? 'Apagar' : 'Ver log') + '</button></div><p class="helper">Solo registra solicitudes y mensajes del proceso de la aplicación mientras LOG está activo. No almacena datos en la base de datos; conserva hasta 500 líneas en memoria. No incluye logs de MySQL ni del proxy web.</p>'
     + '<pre id="runtime-log-output" class="runtime-log-output" aria-live="polite">' + (metrics.liveLogsEnabled ? 'Conectando al flujo…' : 'Activa LOG para comenzar a registrar.') + '</pre></section>'
-    + '<section class="panel">' + table(['Fecha', 'Usuario', 'Acción', 'Identificador'], rows, 'Aún no hay actividad.')
+    + '<section class="panel">' + table(['Fecha', 'Usuario', 'Origen', 'Acción', 'Identificador'], rows, 'Aún no hay actividad.')
     + pageControls('audit', page, total, pageSize) + '</section>'
   bindPageControls('audit', 'audit', 'audit')
   $('#toggle-runtime-log').onclick = async () => {
@@ -1356,16 +1386,38 @@ async function stopRuntimeLogging() {
   try { await api('/audit/logging', { method: 'POST', data: { enabled: false } }) } catch {}
 }
 
-function renderUsers({ items, total, page, pageSize }) {
-  const rows = items.map(item => '<tr><td>' + escape(item.email) + '</td><td>' + escape(roles[item.role]) + '</td><td>'
-    + pill(item.enabled ? 'Activa' : 'Deshabilitada') + '</td><td>' + pill(item.online ? 'En línea' : 'Desconectado') + '</td><td>'
+function renderUsers({ items, total, page, pageSize, teams }) {
+  const rows = items.map(item => '<tr data-user-row="' + item.id + '"><td>' + escape(item.email) + '</td><td>' + escape(roles[item.role]) + '</td><td>'
+    + pill(item.enabled ? 'Activa' : 'Deshabilitada') + '</td><td data-user-online>' + pill(item.online ? 'En línea' : 'Desconectado') + '</td><td>'
+    + escape(item.teamIds.map(id => teams.find(team => team.id === id)?.name).filter(Boolean).join(', ') || 'Sin equipo') + '</td><td>'
     + (item.id === user.id ? 'Tu cuenta' : '<button data-account="' + item.id + '">Administrar</button>') + '</td></tr>')
   main.innerHTML = heading('Usuarios', 'Gestiona los accesos y permisos del espacio QA.', '<button class="primary" id="add-user">' + icon('plus') + 'Nuevo usuario</button>')
-    + '<section class="panel">' + table(['Correo', 'Rol', 'Cuenta', 'Estado de conexión', 'Acciones'], rows, 'No hay usuarios.')
+    + '<section class="panel">' + table(['Correo', 'Rol', 'Cuenta', 'Estado de conexión', 'Teams', 'Acciones'], rows, 'No hay usuarios.')
     + pageControls('users', page, total, pageSize) + '</section>'
+    + '<section class="panel stack"><div><h2>Teams</h2><p>Crea equipos y administra a sus integrantes desde cada usuario.</p></div>'
+    + '<form id="team-create-form" class="toolbar"><label class="grow">Nombre del team<input name="name" required maxlength="120"></label>'
+    + '<button type="submit" class="primary">Crear team</button></form><div id="team-create-error" class="error-text" role="alert"></div>'
+    + '<div id="teams-list">' + teams.map(team => '<div class="team-row" data-team-row="' + team.id + '"><strong>' + escape(team.name) + '</strong>'
+      + '<div class="team-members">' + (team.users.length
+        ? team.users.map(member => '<span class="team-member">' + escape(member.email) + '</span>').join('')
+        : '<span class="helper">Sin usuarios asignados</span>') + '</div></div>').join('') + '</div>'
+    + '</section>'
   bindPageControls('users', 'users', 'users')
   $('#add-user').onclick = () => accountDialog()
-  for (const button of $$('[data-account]')) button.onclick = () => accountDialog(items.find(item => item.id === button.dataset.account))
+  const teamCreateForm = $('#team-create-form')
+  bind(teamCreateForm, async () => { await api('/teams', { method: 'POST', data: data(teamCreateForm) }); await load('users', { preserveScroll: true }) }, $('#team-create-error'))
+  for (const button of $$('[data-account]')) button.onclick = () => accountDialog(items.find(item => item.id === button.dataset.account), teams)
+}
+
+async function refreshUserPresence() {
+  if (!admin() || current !== 'users') return
+  const { onlineIds } = await api('/users/presence')
+  if (!admin() || current !== 'users') return
+  const online = new Set(onlineIds)
+  for (const row of $$('[data-user-row]')) {
+    const cell = $('[data-user-online]', row)
+    cell.innerHTML = pill(online.has(row.dataset.userRow) ? 'En línea' : 'Desconectado')
+  }
 }
 
 function renderAccount(account) {
@@ -1400,25 +1452,33 @@ function renderAccount(account) {
   }, $('#password-error'))
 }
 
-function accountDialog(item) {
+function accountDialog(item, teams = []) {
   openDialog(item ? 'Administrar usuario' : 'Crear usuario', '<form id="account" class="stack">'
     + (item ? '<p>' + escape(item.email) + '</p>' : control('email', '', undefined, { label: 'Correo electrónico', type: 'email', required: true }))
     + control('role', item?.role || 'editor', roles, { label: 'Rol' })
     + (item ? control('enabled', String(Boolean(item.enabled)), { true: 'Activa', false: 'Deshabilitada' }, { label: 'Cuenta' }) : '')
+    + (item ? '<fieldset class="account-teams"><legend>Teams asociados</legend><p class="helper">El usuario verá los proyectos de todos los teams seleccionados.</p>'
+      + '<div class="team-checkboxes">' + teams.map(team => '<label><input type="checkbox" name="teamId" value="'
+        + team.id + '"' + (item.teamIds.includes(team.id) ? ' checked' : '') + '>' + escape(team.name) + '</label>').join('')
+      + '</div></fieldset>' : '')
     + control('password', '', undefined, { label: item ? 'Nueva contraseña (opcional)' : 'Contraseña', type: 'password', required: !item })
     + '<p class="helper">La contraseña debe tener al menos 12 caracteres.</p><button class="primary" type="submit">Guardar</button><p class="error-text" id="account-error" role="alert"></p></form>', true)
   const form = $('#account')
   bind(form, async () => {
     const values = data(form)
+    const teamIds = item ? $$('[name=teamId]:checked', form).map(input => input.value) : undefined
+    delete values.teamId
     if (item) {
       values.enabled = values.enabled === 'true'
       if (!values.password) delete values.password
     }
     await api(item ? '/users/' + item.id : '/users', { method: item ? 'PATCH' : 'POST', data: values })
+    if (item) await api('/users/' + item.id + '/teams', { method: 'PUT', data: { teamIds } })
     closeDialog()
     toast('Usuario guardado.')
     if (!item) listPages.users = 1
-    load()
+    if (current === 'users') await load('users', { preserveScroll: true })
+    else load()
   }, $('#account-error'))
 }
 
@@ -1434,7 +1494,7 @@ async function refreshNotifications() {
     const presence = $('#online-count')
     presence.hidden = !admin() || onlineCount === undefined
     if (!presence.hidden) presence.textContent = 'Online: ' + onlineCount
-    if (admin() && current === 'users' && !modal.open) await load('users')
+    if (admin() && current === 'users' && !modal.open) await refreshUserPresence()
   } catch { /* La bandeja muestra errores al abrirse. */ }
 }
 

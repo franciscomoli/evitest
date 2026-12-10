@@ -35,3 +35,13 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 - Presencia online es temporal, calculada desde actividad de sesiones en memoria y sin polling intensivo por usuario.
 - El idioma es preferencia persistente de cada usuario; las pantallas nuevas deben incluir traducciones y conservar su estado al navegar.
 - Los números recientes de SMS se guardan localmente en iOS (máximo tres) y no se envían a la base de datos.
+
+## Teams y acceso a proyectos
+
+- Un usuario puede pertenecer a varios teams; un proyecto pertenece a un solo team. Los roles globales (Administrador, Editor QA y Lector) siguen definiendo las acciones permitidas, y la membresía de team limita los proyectos visibles y operables.
+- El Administrador conserva acceso global. Las cuentas nuevas sin equipos no ven proyectos hasta que se les asignen teams; las cuentas existentes se migran a Fidelidad para mantener acceso y el proyecto `P-APP_IOS` se asigna a Ecommerce. Los demás proyectos existentes se asignan a Fidelidad.
+- El menú Usuarios permite crear teams y asignar uno o varios teams a cada usuario. Los teams no se pueden eliminar ni renombrar desde la aplicación.
+- El proyecto queda asociado al team cuando un administrador crea su primer laboratorio. Un usuario con un solo team usa ese team implícitamente; si pertenece a varios, elige uno al crear un proyecto/laboratorio. Sin membresía no puede crear el proyecto ni el laboratorio. Los proyectos existentes conservan su team.
+- El backend aplica el alcance por proyecto a matrices, evidencias y adjuntos, dashboard, pruebas no funcionales y reportes. El alcance no depende de los filtros de la web.
+- Cada proyecto pertenece a un solo team. Se conserva la unicidad del nombre de laboratorio dentro del proyecto; cambiar de team no cambia el ID del proyecto ni sus laboratorios, casos o evidencias.
+- Fecha: 2026-12-09. Motivo: separar datos por dominio (Fidelidad/Ecommerce) sin cambiar el catálogo de proyectos ni el modelo proyecto-laboratorio.

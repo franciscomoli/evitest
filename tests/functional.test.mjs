@@ -13,7 +13,7 @@ let viewer
 let image
 
 function client(cookie) {
-  return async (path, expected = 200, { method = 'GET', data } = {}) => {
+  return async (path, expected = 200, { method = 'GET', data, headers: extraHeaders = {} } = {}) => {
     const headers = { Origin: origin }
     if (cookie) headers.Cookie = cookie
     let body = data
@@ -21,7 +21,7 @@ function client(cookie) {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(data)
     }
-    const response = await fetch(origin + '/api' + path, { method, headers, body, signal: AbortSignal.timeout(35_000) })
+    const response = await fetch(origin + '/api' + path, { method, headers: { ...headers, ...extraHeaders }, body, signal: AbortSignal.timeout(35_000) })
     if (response.status !== expected) assert.fail(method + ' ' + path + ': ' + response.status + ' ' + await response.text())
     return response
   }
@@ -34,9 +34,11 @@ async function login(credentials) {
 
 before(async () => {
   admin = await login({ email: 'admin@evitest.test', password: 'EvitestDemo2026!' })
+  const fidelityTeamId = (await (await admin('/teams')).json()).find(team => team.name === 'Fidelidad').id
   async function account(role) {
     const credentials = { email: role + '-' + randomUUID() + '@evitest.test', password: randomUUID() }
-    await admin('/users', 201, { method: 'POST', data: { ...credentials, role } })
+    const { id } = await (await admin('/users', 201, { method: 'POST', data: { ...credentials, role } })).json()
+    await admin('/users/' + id + '/teams', 204, { method: 'PUT', data: { teamIds: [fidelityTeamId] } })
     return login(credentials)
   }
   editor = await account('editor')
@@ -139,6 +141,10 @@ test('las plantillas conservan su foto y ajustes y solo el administrador puede m
 })
 
 test('un editor guarda y exporta una evidencia y el administrador puede eliminarla', async () => {
+  const fidelityTeam = (await (await admin('/teams')).json()).find(team => team.name === 'Fidelidad')
+  await admin('/functional-labs', 201, { method: 'POST', data: {
+    project: 'Pruebas funcionales', cycle: 'Regresión', teamId: fidelityTeam.id
+  } })
   const document = {
     name: 'Nota funcional', type: 'Nota de crédito', folio: '20458', originalFolio: '40971',
     project: 'Pruebas funcionales', cycle: 'Regresión', caseId: 'TC-0123', variant: 'P04-A',
@@ -448,6 +454,7 @@ test('los tres roles pueden crear capturas móviles idempotentes para revisión'
     return body
   }
   const path = '/mobile/evidences'
+  const capturedIds = []
   await client()(path, 401, { method: 'POST', data: capture(randomUUID()) })
   await viewer(path, 400, { method: 'POST', data: capture('inválido') })
   await viewer('/evidences', 403, { method: 'POST', data: capture(randomUUID()) })
@@ -456,7 +463,9 @@ test('los tres roles pueden crear capturas móviles idempotentes para revisión'
   const labPath = await createCaptureLab(fields)
   await viewer(labPath + '/cases', 403, { method: 'POST', data: { caseId: 'IOS-2', name: 'Sin permisos' } })
   for (const account of [viewer, editor, admin]) {
-    const { ids } = await (await account(path, 201, { method: 'POST', data: capture(captureId) })).json()
+    const { ids } = await (await account(path, 201, { method: 'POST', data: capture(captureId),
+      headers: { 'X-EviTest-Client': 'ios' } })).json()
+    capturedIds.push(...ids)
     assert.equal(ids.length, 2)
     assert.deepEqual((await (await account(path, 200, { method: 'POST', data: capture(captureId) })).json()).ids, ids)
     await account(path, 409, { method: 'POST', data: capture(captureId, 'Otro nombre') })
@@ -470,6 +479,8 @@ test('los tres roles pueden crear capturas móviles idempotentes para revisión'
   }
   const all = await (await viewer('/evidences?' + new URLSearchParams({ project: fields.project }))).json()
   assert.equal(all.total, 6)
+  const audit = await (await admin('/audit')).json()
+  assert.ok(audit.items.some(item => item.source === 'ios' && capturedIds.includes(item.entity)))
   await viewer('/evidences/' + all.items[0].id, 403, { method: 'DELETE' })
   await editor(labPath, 204, { method: 'DELETE' })
   assert.equal((await (await viewer(path, 200, { method: 'POST', data: capture(captureId) })).json()).ids.length, 2)
@@ -620,6 +631,10 @@ test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada',
   const security = '/test-records/security'
   const nonFunctional = '/test-records/non-functional'
   const metadata = { project: 'Proyecto QA', name: 'Informe de código', category: 'Inspección de código', result: 'Aprobado' }
+  const fidelity = (await (await admin('/teams')).json()).find(team => team.name === 'Fidelidad')
+  await admin('/functional-labs', 201, { method: 'POST', data: {
+    project: metadata.project, cycle: 'REGRESION-SEGURIDAD', teamId: fidelity.id
+  } })
   function report(fields, filename = 'reporte.html') {
     const form = new FormData()
     form.append('data', JSON.stringify(fields))
@@ -710,6 +725,10 @@ test('las pruebas no funcionales y de seguridad ofrecen una vista HTML aislada',
 })
 
 test('administración de cuentas valida altas, duplicados y revoca sesiones al cambiar permisos', async () => {
+  const adminId = (await (await admin('/me')).json()).id
+  const onlineIds = (await (await admin('/users/presence')).json()).onlineIds
+  assert.ok(onlineIds.includes(adminId))
+  const fidelityTeamId = (await (await admin('/teams')).json()).find(team => team.name === 'Fidelidad').id
   const credentials = { email: 'gestion-' + randomUUID() + '@evitest.test', password: randomUUID() }
   const account = { ...credentials, role: 'editor' }
   await editor('/users', 403)
@@ -719,7 +738,8 @@ test('administración de cuentas valida altas, duplicados y revoca sesiones al c
   const path = '/users/' + id
   await admin('/users', 409, { method: 'POST', data: { ...account, email: account.email.toUpperCase() } })
   const users = await (await admin('/users')).json()
-  assert.deepEqual(users.find(item => item.id === id), { id, email: account.email, role: 'editor', enabled: 1, online: false })
+  assert.deepEqual(users.find(item => item.id === id), { id, email: account.email, role: 'editor', enabled: 1,
+    teamIds: [], online: false })
   const presence = async account => (await (await account('/notifications')).json()).onlineCount
   const connected = await presence(admin)
   const session = await login(credentials)
@@ -807,4 +827,93 @@ test('el reporte resumen por proyecto y laboratorio incluye conteos y matriz por
   await viewer('/reports?group=status').then(async response => {
     assert.ok((await response.json()).some(item => reportIds.includes(item.id)))
   })
+})
+
+test('flujo integral crea proyecto, laboratorio, caso y evidencia y refleja su aprobación en Dashboard', async () => {
+  const project = 'E2E release ' + randomUUID()
+  const cycle = 'REGRESION E2E'
+  const { id: labId } = await (await editor('/functional-labs', 201, { method: 'POST', data: { project, cycle } })).json()
+  const labPath = '/functional-labs/' + labId
+  const { id: matrixCaseId } = await (await editor(labPath + '/cases', 201, { method: 'POST',
+    data: { caseId: 'E2E-001', name: 'Compra POS integral' } })).json()
+
+  const evidenceForm = new FormData()
+  evidenceForm.append('data', JSON.stringify({ name: 'Voucher E2E', type: 'Boleta', project, cycle,
+    caseId: 'E2E-001', result: 'Pendiente', status: 'Pendiente', matrixCaseId }))
+  evidenceForm.append('original', new Blob([image], { type: 'image/png' }), 'voucher.png')
+  const { id: evidenceId } = await (await editor('/evidences', 201, { method: 'POST', data: evidenceForm })).json()
+
+  let evidence = await (await editor('/evidences/' + evidenceId)).json()
+  const attachmentForm = new FormData()
+  attachmentForm.append('data', JSON.stringify({ ...evidence, result: 'Aprobado' }))
+  attachmentForm.append('attachment', new Blob(['%PDF-1.7\nE2E voucher'], { type: 'application/pdf' }), 'voucher-e2e.pdf')
+  await editor('/evidences/' + evidenceId, 200, { method: 'PUT', data: attachmentForm })
+  let lab = await (await editor(labPath)).json()
+  assert.equal(lab.cases[0].outcome, 'Pendiente', 'evidencia sin confirmar deja el caso pendiente')
+
+  evidence = await (await editor('/evidences/' + evidenceId)).json()
+  const confirmationForm = new FormData()
+  confirmationForm.append('data', JSON.stringify({ ...evidence, status: 'Confirmada' }))
+  await editor('/evidences/' + evidenceId, 200, { method: 'PUT', data: confirmationForm })
+  lab = await (await editor(labPath)).json()
+  assert.equal(lab.cases[0].outcome, 'Aprobado')
+  assert.equal(Number(lab.cases[0].evidenceCount), 1)
+
+  const dashboard = await (await editor('/dashboard?' + new URLSearchParams({ projectId: lab.projectId, labId }))).json()
+  assert.equal(dashboard.totalCases, 1)
+  assert.equal(dashboard.cases, 1)
+  assert.equal(dashboard.resultCounts.Aprobado, 1)
+  assert.equal(dashboard.items[0].matrixCaseId, matrixCaseId)
+  assert.equal(dashboard.items[0].executionResult, 'Aprobado')
+  assert.deepEqual(dashboard.items[0].results, ['Aprobado'])
+  const audit = await (await admin('/audit')).json()
+  assert.ok(audit.items.some(item => item.entity === evidenceId && item.source === 'web'))
+  await editor(labPath, 204, { method: 'DELETE' })
+})
+
+test('los teams restringen proyectos, laboratorios, evidencias y reportes según sus asignaciones', async () => {
+  const teams = await (await admin('/teams')).json()
+  const fidelity = teams.find(team => team.name === 'Fidelidad')
+  const ecommerce = teams.find(team => team.name === 'Ecommerce')
+  assert.ok(fidelity && ecommerce)
+  const project = 'Proyecto Ecommerce ' + randomUUID()
+  const { id: labId } = await (await admin('/functional-labs', 201, {
+    method: 'POST', data: { project, cycle: 'REGRESION-TEAM', teamId: ecommerce.id }
+  })).json()
+  const projectId = ((await (await admin('/dashboard')).json()).projectOptions).find(item => item.name === project).id
+  const editorId = (await (await editor('/me')).json()).id
+  const editorTeams = [...new Set([fidelity.id, ecommerce.id])]
+  await admin('/users/' + editorId + '/teams', 204, { method: 'PUT', data: { teamIds: editorTeams } })
+  const { id: caseId } = await (await editor('/functional-labs/' + labId + '/cases', 201, {
+    method: 'POST', data: { caseId: 'TC-TEAM-01', name: 'Aislamiento por team' }
+  })).json()
+  const meta = { project, cycle: 'REGRESION-TEAM', caseId: 'TC-TEAM-01', matrixCaseId: caseId,
+    name: 'Evidencia Ecommerce', type: 'Boleta', result: 'Aprobado', status: 'Confirmada' }
+  const saved = await (await editor('/functional-labs/' + labId + '/cases/' + caseId + '/evidences', 201, {
+    method: 'POST', data: upload('data', JSON.stringify(meta), 'images')
+  })).json()
+  const evidenceId = saved.ids[0]
+  const summary = await (await editor('/reports', 201, { method: 'POST', data: {
+    name: 'Resumen Ecommerce ' + randomUUID(), summary: true, format: 'xlsx',
+    filters: { projectId, labId }
+  } })).json()
+
+  const editorDashboard = await (await editor('/dashboard')).json()
+  const viewerDashboard = await (await viewer('/dashboard')).json()
+  assert.ok(editorDashboard.projectOptions.some(item => item.id === projectId))
+  assert.ok(!viewerDashboard.projectOptions.some(item => item.id === projectId))
+  assert.ok((await (await editor('/functional-labs')).json()).some(item => item.id === labId))
+  assert.ok(!(await (await viewer('/functional-labs')).json()).some(item => item.id === labId))
+  await viewer('/functional-labs/' + labId, 404)
+  await viewer('/evidences/' + evidenceId, 404)
+  assert.equal((await (await viewer('/evidences')).json()).items.some(item => item.id === evidenceId), false)
+  await viewer('/reports/' + summary.id + '/file', 404)
+  assert.equal((await (await viewer('/reports')).json()).some(item => item.id === summary.id), false)
+  await admin('/teams/' + fidelity.id, 409, { method: 'DELETE' })
+  assert.ok(!(await (await viewer('/functional-labs')).json()).some(item => item.id === labId))
+  await editor('/evidences/' + evidenceId)
+  await admin('/users/' + editorId + '/teams', 204, { method: 'PUT', data: { teamIds: [] } })
+  const unauthorizedProject = 'Proyecto sin team ' + randomUUID()
+  await editor('/functional-labs', 400, { method: 'POST', data: { project: unauthorizedProject, cycle: 'SIN-ACCESO' } })
+  assert.ok(!(await (await admin('/dashboard')).json()).projectOptions.some(item => item.name === unauthorizedProject))
 })

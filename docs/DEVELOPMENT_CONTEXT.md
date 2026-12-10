@@ -51,6 +51,8 @@ La bandeja permite buscar por caso, variante, nombre de evidencia y campos del d
 ### Usuarios, roles y auditoría
 
 - Roles existentes: Administrador, Editor QA y Lector. Las restricciones deben aplicarse tanto en UI como en API.
+- El acceso a proyectos se organiza por Teams: cada usuario puede pertenecer a varios; cada proyecto pertenece a un único team. En Usuarios, el administrador puede crear teams y asignarlos a usuarios; no puede eliminarlos desde la aplicación. El administrador asigna el team al proyecto cuando crea su primer laboratorio; si el usuario tiene un team, se aplica implícitamente; si tiene varios, selecciona uno; sin teams no puede crear proyectos/laboratorios. Proyectos existentes conservan su team. El administrador tiene acceso global; las cuentas nuevas sin equipos no ven proyectos hasta ser asignadas. La migración inicial asigna `P-APP_IOS` a Ecommerce y los demás proyectos existentes a Fidelidad.
+- Las APIs deben filtrar por team los proyectos, laboratorios, casos, evidencias y adjuntos, dashboard, pruebas no funcionales y reportes. No basta con ocultar proyectos en la interfaz.
 - La presencia online es efímera y se mantiene en memoria; una sesión se considera activa durante la ventana de actividad definida por backend. El contador del menú y la columna online/offline para administradores reutilizan esa presencia.
 - El log en vivo de aplicación es opt-in desde Auditoría y debe apagarse al salir de esa vista. Las métricas de DB no deben ejecutar consultas pesadas por cada fila de auditoría.
 

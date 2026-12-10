@@ -11,9 +11,11 @@ import * as evidenceAttachments from './migrations/007-evidence-attachments.js'
 import * as documentOnlyEvidence from './migrations/008-document-only-evidence.js'
 import * as functionalLabCreated from './migrations/009-functional-lab-created.js'
 import * as userLanguage from './migrations/010-user-language.js'
+import * as teams from './migrations/011-teams.js'
+import * as auditSource from './migrations/012-audit-source.js'
 
 const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail, functionalCaseContext,
-  highVolumeIndexes, evidenceAttachments, documentOnlyEvidence, functionalLabCreated, userLanguage]
+  highVolumeIndexes, evidenceAttachments, documentOnlyEvidence, functionalLabCreated, userLanguage, teams, auditSource]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()

@@ -86,9 +86,17 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('[data-view=dashboard]')
   await heading('Dashboard')
   await shown('#dashboard-filters')
+  const metricLayout = await evaluate(`const buttons = [...document.querySelectorAll('.dashboard-summary .dashboard-metric-button')];
+    return buttons.map(button => ({ numberOffset: button.querySelector('strong').getBoundingClientRect().top
+        - button.closest('.panel').getBoundingClientRect().top,
+      textAlign: getComputedStyle(button).textAlign, labelHeight: button.querySelector('span').getBoundingClientRect().height }));`)
+  assert.ok(metricLayout.length >= 7)
+  assert.ok(metricLayout.every(item => item.textAlign === 'center' && item.labelHeight > 0))
+  assert.equal(new Set(metricLayout.map(item => item.numberOffset)).size, 1, 'los números deben quedar alineados dentro de sus indicadores')
   await click('[data-view=functional]')
   await shown('#new-lab')
   await click('#new-lab')
+  await shown('#lab-form')
   await type('#lab-form [name=project]', 'Proyecto del navegador')
   await type('#lab-form [name=cycle]', 'Laboratorio del navegador')
   await type('#lab-form [name=jiraProjectUrl]', 'https://jira.example.test/projects/QA')
@@ -132,6 +140,11 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   assert.deepEqual(selectedImages, [true, 2])
   await click('#matrix-image-form button[value=Pendiente]')
   await until(() => evaluate('return document.querySelector("[data-case-evidence]")?.textContent === "Ver 2"'), 'Las dos imágenes no aparecieron en el caso')
+  await shown('[data-matrix-filter="executed"]')
+  await click('[data-matrix-filter="executed"]')
+  await until(() => evaluate(`const rows = [...document.querySelectorAll('main tbody tr')];
+    return rows.length === 1 && rows[0].textContent.includes('Compra funcional');`), 'El indicador de casos ejecutados no filtró la matriz')
+  await click('[data-matrix-filter="all"]')
   await click('[data-case-evidence]')
   await heading('Evidencias')
   await shown('#back-to-lab')
@@ -316,12 +329,18 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await heading('No Funcionales')
   await shown('#new-test-record')
   await click('#new-test-record')
-  await type('#test-record-form [name=project]', 'Proyecto del navegador')
+  await shown('#test-record-form')
+  await evaluate(`const select = document.querySelector('#test-record-form [name=project]');
+    select.value = [...select.options].find(option => option.value).value;`)
   await type('#test-record-form [name=name]', 'Carga desde el navegador')
   await type('#test-record-form [name=observations]', 'Preparada para ejecutar')
   await click('#test-record-form button[type=submit]')
   const testId = await until(() => evaluate(`return [...document.querySelectorAll('[data-non-functional]')].find(button =>
-    button.textContent === 'Carga desde el navegador')?.dataset.nonFunctional;`), 'La prueba no funcional no apareció en la lista')
+    button.textContent === 'Carga desde el navegador')?.dataset.nonFunctional;`),
+  async () => 'La prueba no funcional no apareció en la lista: ' + await evaluate(`return JSON.stringify({
+    error: document.querySelector('#test-record-error')?.textContent,
+    page: document.querySelector('main')?.innerText.slice(0, 500), modalOpen: document.querySelector('#modal')?.open
+  });`))
   await click('[data-non-functional="' + testId + '"]')
   await shown('#non-functional-form [name=result]')
   assert.equal(await evaluate('return document.querySelector("#non-functional-form [name=result]").value'), 'Pendiente')
@@ -347,7 +366,9 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('[data-view=security]')
   await heading('Seguridad')
   await click('#new-test-record')
-  await type('#test-record-form [name=project]', 'Proyecto del navegador')
+  await shown('#test-record-form')
+  await evaluate(`const select = document.querySelector('#test-record-form [name=project]');
+    select.value = [...select.options].find(option => option.value).value;`)
   await type('#test-record-form [name=name]', 'Análisis del navegador')
   await evaluate(`const input = document.querySelector('#test-record-file');
     const transfer = new DataTransfer();
@@ -384,6 +405,37 @@ test('el administrador cambia el estado de una plantilla desde el editor y gesti
   await heading('Usuarios')
   await createAccount('editor', editor, password)
   await createAccount('viewer', viewer, password)
+  const teamName = 'Equipo navegador ' + randomUUID()
+  await type('#team-create-form [name=name]', teamName)
+  await evaluate('window.scrollTo(0, document.body.scrollHeight)')
+  await click('#team-create-form button[type=submit]')
+  await until(() => evaluate(`return document.querySelector('main').textContent.includes(arguments[0]);`, teamName), 'No se creó el team desde Usuarios')
+  const teamId = await evaluate(`return document.querySelector('#teams-list [data-team-row]')?.dataset.teamRow
+    && [...document.querySelectorAll('#teams-list [data-team-row]')].find(row => row.textContent.includes(arguments[0])).dataset.teamRow;`, teamName)
+  await evaluate(`const row = [...document.querySelectorAll('main tbody tr')].find(item => item.textContent.includes(arguments[0]));
+    row.querySelector('[data-account]').click();`, editor)
+  await shown('#account')
+  await evaluate(`const checkbox = [...document.querySelectorAll('#account [name=teamId]')]
+    .find(input => input.parentElement.textContent.includes(arguments[0])); checkbox.checked = true;`, teamName)
+  await click('#account button[type=submit]')
+  await until(() => evaluate(`return [...document.querySelectorAll('main tbody tr')]
+    .some(row => row.textContent.includes(arguments[0]) && row.textContent.includes(arguments[1]));`, editor, teamName),
+  'No se asignó el team al usuario')
+  await until(() => evaluate(`return document.querySelector('#teams-list [data-team-row="' + arguments[0] + '"] .team-members')
+    ?.textContent.includes(arguments[1]);`, teamId, editor), 'El team no mostró su usuario asignado a la derecha')
+  assert.equal(await visible('#user-team-form'), false, 'La asignación debe quedar dentro de Administrar usuario')
+  assert.equal(await visible('[data-delete-team]'), false, 'Los equipos no deben poder eliminarse desde Usuarios')
+  await click('[data-view=functional]')
+  await shown('#new-lab')
+  await click('#new-lab')
+  await shown('#lab-form')
+  const assignedProject = 'Proyecto navegador ' + randomUUID()
+  await type('#lab-form [name=project]', assignedProject)
+  await type('#lab-form [name=cycle]', 'Laboratorio navegador')
+  await evaluate(`document.querySelector('#lab-form [name=teamId]').value = arguments[0];`, teamId)
+  await click('#lab-form button[type=submit]')
+  await until(() => evaluate(`return document.querySelector('main').textContent.includes(arguments[0]);`, assignedProject),
+    'No se creó el proyecto y laboratorio con el team seleccionado')
   await click('[data-view=templates]')
   await heading('Plantillas OCR')
   await click('#new-template')

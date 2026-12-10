@@ -343,6 +343,7 @@ final class CaptureAPI {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
+        request.setValue("ios", forHTTPHeaderField: "X-EviTest-Client")
         if method != "GET" { request.setValue(origin, forHTTPHeaderField: "Origin") }
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         let (data, response) = try await session.data(for: request)
