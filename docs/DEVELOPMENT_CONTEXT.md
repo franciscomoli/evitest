@@ -18,8 +18,8 @@ EviTest gestiona pruebas QA, evidencias y ejecuciones POS. Una persona puede cap
 ## Modelo y reglas de negocio importantes
 
 - Un **Proyecto** tiene identidad propia y nombre editable. Su ID debe conservarse al renombrarlo.
-- Un **Laboratorio** pertenece a un proyecto y tiene ID propio. No uses el texto visible como identidad en API ni en la UI.
-- **Pendiente de reconciliar:** la intención de producto conversada fue identificar laboratorios por ID y permitir nombres repetidos; el esquema actual todavía declara `UNIQUE (project, cycle)` en `qa_functional_labs`. No asumas que dos laboratorios del mismo proyecto pueden compartir nombre hasta añadir y aplicar una migración que elimine esa restricción y revisar el flujo de asociación legacy.
+- Un **Laboratorio** pertenece a un proyecto y tiene ID propio. Su nombre debe ser único dentro de ese proyecto; puede repetirse en otro proyecto. La identidad técnica de referencias y vínculos es el ID del laboratorio, no su nombre.
+- El comportamiento anterior ya está aplicado: `qa_functional_labs` declara `UNIQUE (project, cycle)` y la API presenta un conflicto si se intenta repetir la combinación al crear o renombrar. La restricción usa actualmente el nombre del proyecto y del laboratorio; si se normaliza en el futuro, migrarla a `UNIQUE (project_id, cycle)` comprobando primero duplicados y manteniendo los vínculos existentes.
 - Los nombres de proyecto tienen actualmente una restricción `UNIQUE` en `qa_projects`; confirmar antes de cambiar esa regla.
 - Un laboratorio contiene **Casos funcionales**. Las evidencias se vinculan al caso y a una ejecución; un caso puede tener varias evidencias.
 - Regla del estado de un caso de matriz: **Fallido** si al menos una evidencia está fallida; **Aprobado** únicamente si hay evidencia y todas están Aprobadas y Confirmadas; en los demás casos queda **Pendiente**. Los casos sin evidencia están pendientes.

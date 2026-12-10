@@ -5,7 +5,8 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 ## Identidad de proyectos y laboratorios
 
 - Proyecto y laboratorio se referencian por IDs estables; el nombre es editable y no es una clave.
-- La intención de producto es que la identidad del laboratorio sea su ID, sin unicidad basada en el nombre. **Estado por verificar:** `backend/schema.sql` todavía declara `UNIQUE (project, cycle)`; no aceptar nombres duplicados dentro del mismo proyecto hasta resolverlo con una migración y actualizar asociaciones legacy.
+- El nombre del laboratorio es único dentro de cada proyecto. Se permite el mismo nombre en otro proyecto; por ejemplo, Salesforce/REGRESION y otro-proyecto/REGRESION son combinaciones distintas. El ID del laboratorio sigue siendo la identidad técnica para casos y evidencias.
+- El esquema actual cumple esa regla con `UNIQUE (project, cycle)` y la API comunica el conflicto al crear o renombrar. Una migración futura podría cambiar la restricción a `UNIQUE (project_id, cycle)`; antes debe comprobar duplicados y preservar asociaciones legacy.
 - Los nombres de proyecto actualmente son únicos en `qa_projects`; cambiar eso requeriría otra decisión y migración.
 - Renombrar no debe romper evidencias, matriz, ejecuciones ni métricas.
 
