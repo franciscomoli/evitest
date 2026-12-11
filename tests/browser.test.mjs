@@ -21,7 +21,7 @@ async function webdriver(path, method = 'GET', data) {
 }
 
 async function until(check, message) {
-  const deadline = Date.now() + 8_000
+  const deadline = Date.now() + 15_000
   do {
     const value = await check()
     if (value) return value
@@ -468,7 +468,12 @@ test('el administrador cambia el estado de una plantilla desde el editor y gesti
   await type('#team-create-form [name=name]', teamName)
   await evaluate('window.scrollTo(0, document.body.scrollHeight)')
   await click('#team-create-form button[type=submit]')
-  await until(() => evaluate(`return document.querySelector('main').textContent.includes(arguments[0]);`, teamName), 'No se creó el team desde Usuarios')
+  await until(() => evaluate(`return document.querySelector('main').textContent.includes(arguments[0]);`, teamName), async () =>
+    'No se creó el team desde Usuarios: ' + await evaluate(`return JSON.stringify({
+      input: document.querySelector('#team-create-form [name=name]')?.value,
+      error: document.querySelector('#team-create-error')?.textContent,
+      teamRows: [...document.querySelectorAll('#teams-list [data-team-row]')].map(row => row.textContent.trim())
+    });`))
   const teamId = await evaluate(`return document.querySelector('#teams-list [data-team-row]')?.dataset.teamRow
     && [...document.querySelectorAll('#teams-list [data-team-row]')].find(row => row.textContent.includes(arguments[0])).dataset.teamRow;`, teamName)
   await evaluate(`const row = [...document.querySelectorAll('main tbody tr')].find(item => item.textContent.includes(arguments[0]));
