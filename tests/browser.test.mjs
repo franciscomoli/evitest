@@ -357,6 +357,33 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await shown('[data-case-jira]')
   assert.deepEqual(await evaluate(`const button = document.querySelector('[data-case-jira]');
     return [button.disabled, getComputedStyle(button).cursor, Boolean(button.title)];`), [true, 'not-allowed', true])
+  assert.equal(await evaluate(`window.__fetchBeforeDisabledHover = window.fetch;
+    let jiraCalls = 0;
+    window.fetch = (...args) => { if (String(args[0]).includes('/jira')) jiraCalls++; return window.__fetchBeforeDisabledHover(...args); };
+    const button = document.querySelector('[data-case-jira]');
+    button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    window.fetch = window.__fetchBeforeDisabledHover;
+    delete window.__fetchBeforeDisabledHover;
+    return jiraCalls;`), 0, 'pasar el mouse sobre el botón deshabilitado no debe enviar a Jira')
+
+  await click('#back-labs')
+  await shown('#new-lab')
+  await click('#new-lab')
+  await shown('#lab-form')
+  await type('#lab-form [name=project]', 'Proyecto Jira inexistente · navegador')
+  await type('#lab-form [name=cycle]', 'Laboratorio Jira inexistente · navegador')
+  await type('#lab-form [name=jiraProjectUrl]', 'https://jira.example.test/projects/MISSING')
+  await click('#lab-form button[type=submit]')
+  await heading('Laboratorio Jira inexistente · navegador')
+  await click('#new-case')
+  await type('#case-form [name=caseId]', 'TC-JIRA-ERROR')
+  await type('#case-form [name=name]', 'Caso con proyecto Jira inexistente')
+  await click('#case-form button.primary')
+  await shown('[data-case-jira]')
+  await click('[data-case-jira]')
+  await until(() => evaluate(`const toast = document.querySelector('#toast');
+    return toast?.textContent.includes('MISSING') && !document.querySelector('[data-case-jira]')?.disabled;`),
+  'El error de Jira debe explicar el proyecto inválido y permitir reintentar')
   await click('[data-view=nonFunctional]')
   await heading('No Funcionales')
   await shown('#new-test-record')
