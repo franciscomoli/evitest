@@ -12,6 +12,7 @@ import { createDatabase } from './database.js'
 import { associateCase, lockProject, refreshExecutionResult, resolveExecution } from './execution-model.js'
 import { migrate, requireMigrations } from './migrate.js'
 import { k6OriginalPolicy, renderK6Report, renderOriginalK6Report } from './k6-report.js'
+import { createJiraClient, jiraTaskType } from './jira-client.js'
 
 const env = process.env
 const production = env.NODE_ENV === 'production'
@@ -1026,7 +1027,9 @@ async function matrixChange(work, conflict) {
 
 async function functionalLab(id, db = pool) {
   if (!uuid(id)) fail(404, 'Laboratorio no encontrado.')
-  const sql = 'SELECT id,project,project_id AS projectId,cycle,allure_url AS allureUrl,created FROM qa_functional_labs WHERE id=?'
+  const sql = `SELECT l.id,l.project,l.project_id AS projectId,l.cycle,l.allure_url AS allureUrl,l.created,
+    (SELECT url FROM qa_functional_lab_jira WHERE lab_id=l.id) AS jiraProjectUrl
+    FROM qa_functional_labs l WHERE l.id=?`
   if (db !== pool) {
     const [[reference]] = await db.execute(sql, [id])
     if (!reference) fail(404, 'Laboratorio no encontrado.')
@@ -1056,6 +1059,106 @@ const matrixCaseResults = (singleLab = false) => `WITH case_results AS (
     GROUP BY c.lab_id,c.id
   )`
 
+const jira = createJiraClient()
+const jiraSafeSegment = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '')
+  .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 72) || 'caso'
+const jiraParagraph = (label, value) => ({ type: 'paragraph', content: [
+  { type: 'text', text: label + ': ', marks: [{ type: 'strong' }] }, { type: 'text', text: String(value || '—').slice(0, 8000) }
+] })
+
+function jiraDescription(testCase, lab, evidences) {
+  const content = [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Caso de prueba de EviTest' }] },
+    jiraParagraph('ID del caso', testCase.caseId + (testCase.variant ? ' · ' + testCase.variant : '')),
+    jiraParagraph('Proyecto', lab.project), jiraParagraph('Laboratorio', lab.cycle),
+    jiraParagraph('Función de negocio', testCase.businessFunction), jiraParagraph('Canal', testCase.channel),
+    jiraParagraph('Template de correo', testCase.emailTemplate),
+    { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Pasos' }] },
+    ...String(testCase.steps || '—').split(/\r?\n/).slice(0, 80).map(value => ({ type: 'paragraph', content: [{ type: 'text', text: value.slice(0, 1000) || ' ' }] })),
+    { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Resultado esperado' }] },
+    ...String(testCase.expected || '—').split(/\r?\n/).slice(0, 80).map(value => ({ type: 'paragraph', content: [{ type: 'text', text: value.slice(0, 1000) || ' ' }] })),
+    { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Evidencias adjuntas' }] }
+  ]
+  if (!evidences.length) content.push(jiraParagraph('Evidencias', 'El caso aún no tiene evidencias en EviTest.'))
+  for (const [index, evidence] of evidences.entries()) {
+    content.push(jiraParagraph('Evidencia ' + (index + 1), evidence.data.name),
+      jiraParagraph('Fecha', evidence.data.date || evidence.created),
+      jiraParagraph('Resultado / revisión', (evidence.data.result || 'Pendiente') + ' / ' + (evidence.data.status || 'Pendiente')),
+      jiraParagraph('Observaciones', evidence.data.observations))
+  }
+  content.push(jiraParagraph('Caso en EviTest', 'Identificador interno: ' + testCase.id))
+  return { type: 'doc', version: 1, content }
+}
+
+function jiraEvidenceFiles(evidences, testCase) {
+  const prefix = jiraSafeSegment(testCase.caseId)
+  const files = []
+  for (const evidence of evidences) {
+    const suffix = evidence.id
+    if (evidence.image) {
+      const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[evidence.mime] || 'bin'
+      files.push({ name: `EviTest-${prefix}-${suffix}-original.${extension}`, mime: evidence.mime, bytes: evidence.image })
+    }
+    if (evidence.attachment) files.push({ name: `EviTest-${prefix}-${suffix}-${jiraSafeSegment(evidence.attachment.name)}`,
+      mime: evidence.attachment.mime, bytes: evidence.attachment.bytes })
+  }
+  return files
+}
+
+async function loadJiraCaseData(db, lab, caseId) {
+  const [[testCase]] = await db.execute(`SELECT id,case_id AS caseId,variant,name,steps,expected,
+    business_function AS businessFunction,email_template AS emailTemplate,channel
+    FROM qa_functional_cases WHERE id=? AND lab_id=?`, [caseId, lab.id])
+  if (!testCase) fail(404, 'Caso no encontrado.')
+  const [rows] = await db.execute(`SELECT e.id,e.payload,e.original,e.mime,e.created,e.document_date AS documentDate,
+      ea.file_name AS fileName,ea.mime_type AS attachmentMime,ea.content AS attachmentContent
+    FROM qa_evidence e JOIN qa_executions x ON x.id=e.execution_id
+    LEFT JOIN qa_evidence_attachments ea ON ea.evidence_id=e.id
+    WHERE x.matrix_case_id=? ORDER BY e.created,e.id`, [caseId])
+  const evidences = rows.map(row => {
+    const data = JSON.parse(open(row.payload, row.id + ':payload'))
+    const date = data.date || (row.documentDate ? String(row.documentDate).slice(0, 10) : '')
+    return { id: row.id, created: row.created ? new Date(row.created).toISOString() : '', date, data,
+      mime: row.mime, image: row.original ? open(row.original, row.id + ':original') : null,
+      attachment: row.attachmentContent ? { name: row.fileName, mime: row.attachmentMime,
+        bytes: open(row.attachmentContent, row.id + ':attachment') } : null }
+  })
+  return { testCase, evidences }
+}
+
+async function reserveJiraCase(caseId) {
+  return transaction(async db => {
+    const [[testCase]] = await db.execute('SELECT id FROM qa_functional_cases WHERE id=? FOR UPDATE', [caseId])
+    if (!testCase) fail(404, 'Caso no encontrado.')
+    const [[sync]] = await db.execute(`SELECT status,issue_id AS issueId,issue_key AS issueKey,url,
+      updated < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE) AS stale
+      FROM qa_case_jira_sync WHERE case_id=? FOR UPDATE`, [caseId])
+    if (sync?.status === 'sent') return { alreadySent: true, ...sync }
+    if (sync?.status === 'sending' && !sync.stale) fail(409, 'El envío a Jira ya está en curso.')
+    await db.execute(`INSERT INTO qa_case_jira_sync (case_id,status,error_message) VALUES (?,'sending',NULL)
+      ON DUPLICATE KEY UPDATE status='sending',error_message=NULL`, [caseId])
+    return sync ? { ...sync, alreadySent: false } : { alreadySent: false }
+  })
+}
+
+async function jiraCaseStatus(caseId, status, issue = {}, message = null) {
+  await pool.execute(`UPDATE qa_case_jira_sync SET status=?,issue_id=COALESCE(?,issue_id),
+    issue_key=COALESCE(?,issue_key),url=COALESCE(?,url),error_message=? WHERE case_id=?`,
+  [status, issue.id || null, issue.key || null, issue.url || null, message?.slice(0, 500) || null, caseId])
+}
+
+function jiraProjectForLab(lab) {
+  if (!lab.jiraProjectUrl) fail(400, 'Configura la URL del proyecto o tablero Jira en este laboratorio antes de enviar la tarea.')
+  let url
+  try { url = new URL(lab.jiraProjectUrl) } catch { fail(400, 'Revisa la URL del proyecto Jira del laboratorio.') }
+  if (url.origin !== jira.site) fail(400, 'El proyecto Jira del laboratorio debe pertenecer al sitio Jira configurado.')
+  const key = jira.projectKeyFromUrl(lab.jiraProjectUrl)
+  if (!/^[A-Z][A-Z0-9_]{1,20}$/.test(key)) {
+    fail(400, 'No se encontró la clave del proyecto Jira en la URL guardada para este laboratorio. Ingresa la URL del proyecto o del tablero.')
+  }
+  return key
+}
+
 app.get('/api/functional-labs', async (req, res) => {
   const access = projectScope(req.user, 'l.project_id')
   const [labs] = await pool.execute(`${matrixCaseResults()}, lab_progress AS (
@@ -1078,15 +1181,85 @@ app.get('/api/functional-labs', async (req, res) => {
 
 app.get('/api/functional-labs/:id', labAccess, async (req, res) => {
   const lab = await functionalLab(req.params.id)
-  const [[jira]] = await pool.execute('SELECT url FROM qa_functional_lab_jira WHERE lab_id=?', [lab.id])
   const [cases] = await pool.execute(`${matrixCaseResults(true)}
     SELECT c.id,c.case_id AS caseId,c.variant,c.name,c.steps,c.expected,
       c.business_function AS businessFunction,c.email_template AS emailTemplate,c.channel,
-      j.url AS jiraTicketUrl,r.evidenceCount,r.outcome
+      s.url AS jiraTicketUrl,s.issue_key AS jiraIssueKey,s.url AS jiraIssueUrl,
+      s.status AS jiraSyncStatus,s.error_message AS jiraSyncError,r.evidenceCount,r.outcome
     FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
-    LEFT JOIN qa_functional_case_jira j ON j.case_id=c.id
+    LEFT JOIN qa_case_jira_sync s ON s.case_id=c.id
     ORDER BY c.case_id,c.variant`, [lab.id])
-  res.json({ ...lab, jiraProjectUrl: jira?.url ?? null, cases })
+  res.json({ ...lab, cases })
+})
+
+app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (req, res) => {
+  const lab = req.lab
+  const caseId = req.params.case
+  if (!uuid(caseId)) fail(404, 'Caso no encontrado.')
+  if (!env.TOKEN_JIRA || !env.JIRA_EMAIL) fail(503, 'Configura TOKEN_JIRA y JIRA_EMAIL en el entorno del backend.')
+  const projectKey = jiraProjectForLab(lab)
+  const reserved = await reserveJiraCase(caseId)
+  if (reserved.alreadySent) {
+    res.json({ status: 'sent', issueKey: reserved.issueKey, url: reserved.url,
+      message: `La tarea ${reserved.issueKey} ya está creada y vinculada desde este caso.` })
+    return
+  }
+  let remoteIssue = reserved.issueKey && reserved.issueId
+    ? { id: reserved.issueId, key: reserved.issueKey }
+    : null
+  let issueUrl = reserved.url || null
+  let jiraProject = null
+  try {
+    const { testCase, evidences } = await loadJiraCaseData(pool, lab, caseId)
+    if (!remoteIssue) {
+      try { jiraProject = await jira.project(projectKey) } catch (error) {
+        if (error.status === 404) {
+          throw new Error(`No se encontró el proyecto Jira “${projectKey}”. Verifica la URL configurada en el laboratorio y que tu cuenta tenga acceso al proyecto.`)
+        }
+        throw error
+      }
+    }
+    const marker = 'evitest-case-' + testCase.id.replaceAll('-', '')
+    if (!remoteIssue) remoteIssue = await jira.findByLabel(projectKey, marker)
+    if (!remoteIssue) {
+      const issueType = jiraTaskType(jiraProject)
+      if (!issueType) throw new Error('El proyecto ' + projectKey + ' no tiene disponible el tipo de tarea Task/Tarea.')
+      const suffix = testCase.variant ? ' · ' + testCase.variant : ''
+      const summary = ('[EviTest] ' + testCase.caseId + suffix + ' — ' + testCase.name).slice(0, 255)
+      const jiraUser = await jira.currentUser()
+      const created = await jira.createIssue({
+        project: { key: projectKey }, issuetype: { id: String(issueType.id) }, summary,
+        assignee: { accountId: jiraUser.accountId },
+        description: jiraDescription(testCase, lab, evidences),
+        labels: ['evitest', marker, 'evitest-lab-' + jiraSafeSegment(lab.cycle).toLowerCase()]
+      })
+      if (!created?.key || !created?.id) throw new Error('Jira no devolvió la clave de la tarea creada.')
+      remoteIssue = { id: String(created.id), key: String(created.key) }
+    }
+    issueUrl = jira.site + '/browse/' + encodeURIComponent(remoteIssue.key)
+    await jiraCaseStatus(caseId, 'sending', { ...remoteIssue, url: issueUrl })
+    const present = new Set((await jira.issueAttachments(remoteIssue.key)).map(item => item.filename))
+    const files = jiraEvidenceFiles(evidences, { caseId: testCase.caseId })
+    for (const file of files) {
+      if (present.has(file.name)) continue
+      await jira.uploadAttachment(remoteIssue.key, file.name, file.bytes, file.mime)
+    }
+    await jiraCaseStatus(caseId, 'sent', { ...remoteIssue, url: issueUrl })
+    await audit(pool, req.user.id, 'functional.case.jira.create', caseId)
+    res.json({ status: 'sent', issueKey: remoteIssue.key, url: issueUrl,
+      message: `Jira creó la tarea ${remoteIssue.key} y recibió las evidencias del caso.` })
+  } catch (error) {
+    const detail = String(error.message || 'Jira rechazó la solicitud.')
+    const message = /default assignee.*assignable|unassigned work items are turned off|user.*cannot be assigned|assignee.*not assignable/i.test(detail)
+      ? 'Jira no permitió asignar la tarea a la cuenta configurada. Solicita al administrador del proyecto el permiso “Assignable user”.'
+      : error.status === 401 ? 'Jira rechazó la autenticación. Revisa TOKEN_JIRA y JIRA_EMAIL.'
+        : error.status === 403 ? 'La cuenta de Jira no tiene acceso suficiente para validar el proyecto, crear tareas o adjuntar evidencias.'
+          : error.status === 400 ? 'Jira rechazó los datos de la tarea: ' + detail.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 700)
+            : error.status === 404 ? `Jira no encontró el recurso solicitado para el proyecto ${projectKey}. Verifica la URL del laboratorio y los permisos de la cuenta.`
+              : 'Jira no pudo completar el envío: ' + detail.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 700)
+    await jiraCaseStatus(caseId, 'failed', { ...(remoteIssue || {}), url: issueUrl }, message).catch(() => {})
+    res.status(502).json({ error: 'No se completó el envío a Jira. ' + message })
+  }
 })
 
 app.post('/api/functional-labs', edit, async (req, res) => {
@@ -1173,20 +1346,18 @@ app.delete('/api/functional-labs/:id', edit, labAccess, async (req, res) => {
 })
 
 app.post('/api/functional-labs/:id/cases', edit, labAccess, async (req, res) => {
-  const { caseId, variant = '', name, steps = '', expected = '', businessFunction = '', emailTemplate = '', channel = '', jiraTicketUrl } = req.body ?? {}
+  const { caseId, variant = '', name, steps = '', expected = '', businessFunction = '', emailTemplate = '', channel = '' } = req.body ?? {}
   const id = randomUUID()
   const values = [matrixText(caseId, 'ID de caso', 120, true), matrixText(variant, 'Variante'),
     matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000), matrixText(expected, 'Resultado esperado', 4000),
     matrixText(businessFunction, 'Función de negocio', 160), matrixText(emailTemplate, 'Template de correo', 160),
     matrixText(channel, 'Canal', 120)]
-  const jira = externalLink(jiraTicketUrl, 'la URL del ticket en Jira')
   await matrixChange(async db => {
     const lab = await functionalLab(req.params.id, db)
     await db.execute(`INSERT INTO qa_functional_cases
       (id,lab_id,case_id,variant,name,steps,expected,business_function,email_template,channel) VALUES (?,?,?,?,?,?,?,?,?,?)`,
     [id, lab.id, ...values])
     await associateCase(db, lab, id, values[0], values[1])
-    if (jira) await saveJiraLink(db, 'case', id, jira)
     await audit(db, req.user.id, 'functional.case.create', id)
   }, 'Ese caso y variante ya existen en el laboratorio.')
   res.status(201).json({ id })
@@ -1195,10 +1366,9 @@ app.post('/api/functional-labs/:id/cases', edit, labAccess, async (req, res) => 
 app.put('/api/functional-labs/:id/cases/:case', edit, labAccess, async (req, res) => {
   const id = req.params.case
   if (!uuid(id)) fail(404, 'Caso no encontrado.')
-  const { caseId, variant, name, steps = '', expected = '', businessFunction, emailTemplate, channel, jiraTicketUrl } = req.body ?? {}
+  const { caseId, variant, name, steps = '', expected = '', businessFunction, emailTemplate, channel } = req.body ?? {}
   const values = [matrixText(name, 'Nombre', 120, true), matrixText(steps, 'Pasos', 4000),
     matrixText(expected, 'Resultado esperado', 4000)]
-  const jira = externalLink(jiraTicketUrl, 'la URL del ticket en Jira')
   await matrixChange(async db => {
     const lab = await functionalLab(req.params.id, db)
     const [[item]] = await db.execute(`SELECT case_id AS caseId,variant,business_function AS businessFunction,
@@ -1216,7 +1386,6 @@ app.put('/api/functional-labs/:id/cases/:case', edit, labAccess, async (req, res
       business_function=?,email_template=?,channel=? WHERE id=? AND lab_id=?`,
     [...values, nextCase, nextVariant, nextBusinessFunction, nextEmailTemplate, nextChannel, id, lab.id])
     await associateCase(db, lab, id, nextCase, nextVariant)
-    if (jiraTicketUrl !== undefined) await saveJiraLink(db, 'case', id, jira)
     await audit(db, req.user.id, 'functional.case.update', id)
   }, 'Ese caso y variante ya existen en el laboratorio.')
   res.json({ id })

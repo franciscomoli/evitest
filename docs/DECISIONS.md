@@ -45,3 +45,10 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 - El backend aplica el alcance por proyecto a matrices, evidencias y adjuntos, dashboard, pruebas no funcionales y reportes. El alcance no depende de los filtros de la web.
 - Cada proyecto pertenece a un solo team. Se conserva la unicidad del nombre de laboratorio dentro del proyecto; cambiar de team no cambia el ID del proyecto ni sus laboratorios, casos o evidencias.
 - Fecha: 2026-12-09. Motivo: separar datos por dominio (Fidelidad/Ecommerce) sin cambiar el catálogo de proyectos ni el modelo proyecto-laboratorio.
+
+## Integración de casos con Jira
+
+- Un caso de la matriz EviTest crea como máximo una tarea Jira estándar, asignada a la cuenta autenticada por `TOKEN_JIRA`/`JIRA_EMAIL` (el `accountId` se resuelve con `/myself`); no se requiere QAlity. El destino se obtiene de la URL de proyecto o tablero Jira guardada en cada laboratorio. EviTest extrae la clave del proyecto de la URL; varios laboratorios pueden apuntar al mismo proyecto. No se usa fallback global por `JIRA_PROJECT_KEY`, y el ID del tablero no es necesario para crear la tarea. El token con alcance requiere `read:jira-user`, `read:jira-work` y `write:jira-work`.
+- El issue incluye el caso y las evidencias existentes: imágenes originales y archivos adjuntos. La URL mostrada en el caso es de solo lectura y se llena con la respuesta de Jira después de crear la tarea.
+- Cada caso usa un marcador único en Jira para recuperar una creación cuyo resultado de red se haya perdido y evitar duplicados. Un envío queda bloqueado cuando la tarea y sus adjuntos se sincronizan correctamente; los fallos dejan disponible el reintento.
+- Fecha: 2026-12-10. Motivo: enlazar casos y evidencias con Jira sin requerir QAlity Plus, asignar la tarea a la cuenta que crea la integración y determinar el destino por laboratorio.

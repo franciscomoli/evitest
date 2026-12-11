@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const origin = process.env.TEST_ORIGIN
+const jiraMockOrigin = process.env.JIRA_MOCK_ORIGIN
 const endpoint = 'http://127.0.0.1:9515'
 let driver
 let session
@@ -124,10 +125,11 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#new-case')
   await type('#case-form [name=caseId]', 'TC-009')
   await type('#case-form [name=name]', 'Compra funcional')
-  await type('#case-form [name=jiraTicketUrl]', 'https://jira.example.test/browse/QA-9')
+  assert.deepEqual(await evaluate(`const field = document.querySelector('#case-form [name=jiraTicketUrl]');
+    return [field.readOnly, field.value];`), [true, ''])
   await click('#case-form button.primary')
   await shown('[data-case-upload]')
-  await shown('a[href="https://jira.example.test/browse/QA-9"]')
+  assert.equal(await evaluate('return document.querySelector("[data-case-jira]").disabled'), false)
   await click('[data-case-batch]')
   const selectedImages = await evaluate(`const input = document.querySelector('#matrix-image-files');
     const canvas = document.createElement('canvas');
@@ -202,6 +204,23 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#back-to-lab')
   await heading('Laboratorio del navegador')
   await shown('[data-case-evidence]')
+  assert.equal(await evaluate('return document.querySelector("[data-case-jira]").disabled'), false)
+  await click('[data-case-jira]')
+  await until(() => evaluate('return document.querySelector("#toast").textContent.includes("Jira creó la tarea QA-")'),
+    'No se mostró la confirmación de Jira con la clave de la tarea')
+  await until(() => evaluate(`const button = document.querySelector('[data-case-jira]');
+    return button?.disabled && Boolean(document.querySelector('a[href^="https://jira.example.test/browse/QA-"]'));`),
+  'El caso no quedó bloqueado o no mostró la URL generada por Jira')
+  const jiraIssueLink = await evaluate(`return document.querySelector('a[href^="https://jira.example.test/browse/QA-"]')?.href;`)
+  const jiraState = await (await fetch(jiraMockOrigin + '/__state')).json()
+  const sentIssue = jiraState.issues.find(issue => issue.key === jiraIssueLink.split('/').at(-1))
+  assert.ok(sentIssue)
+  assert.equal(sentIssue.fields.assignee.accountId, 'jira-self-account')
+  assert.ok(sentIssue.attachments.length >= 2, 'Jira recibió las imágenes adjuntas al caso')
+  await click('[data-case-view]')
+  assert.deepEqual(await evaluate(`const field = document.querySelector('#case-form [name=jiraTicketUrl]');
+    return [field.value, field.readOnly];`), [jiraIssueLink, true])
+  await click('#close-dialog')
   await click('[data-case-upload]')
   await shown('#evidence-form')
   assert.equal(await evaluate('return document.querySelector("#modal [data-ocr-adaptive]").checked'), true)
@@ -325,6 +344,19 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
     .some(row => row.textContent.includes('Laboratorio del navegador'));`),
   'El laboratorio eliminado sigue en el listado')
   await until(() => evaluate('return !document.querySelector("#modal").open'), 'El diálogo de eliminación sigue abierto')
+  await click('#new-lab')
+  await shown('#lab-form')
+  await type('#lab-form [name=project]', 'Proyecto sin Jira · navegador')
+  await type('#lab-form [name=cycle]', 'Laboratorio sin Jira · navegador')
+  await click('#lab-form button[type=submit]')
+  await heading('Laboratorio sin Jira · navegador')
+  await click('#new-case')
+  await type('#case-form [name=caseId]', 'TC-SIN-JIRA')
+  await type('#case-form [name=name]', 'Caso sin Jira')
+  await click('#case-form button.primary')
+  await shown('[data-case-jira]')
+  assert.deepEqual(await evaluate(`const button = document.querySelector('[data-case-jira]');
+    return [button.disabled, getComputedStyle(button).cursor, Boolean(button.title)];`), [true, 'not-allowed', true])
   await click('[data-view=nonFunctional]')
   await heading('No Funcionales')
   await shown('#new-test-record')

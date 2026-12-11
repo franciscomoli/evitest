@@ -68,6 +68,15 @@ const english = {
   'Creado': 'Created', 'Casos': 'Cases', 'Avance': 'Progress', 'Allure': 'Allure', 'Pasados': 'Passed',
   'Fallidos': 'Failed', 'Pendientes': 'Pending', 'Casos ejecutados': 'Executed cases',
   'Origen': 'Source', 'App iOS': 'iOS app', 'Histórico': 'Historical', 'Matriz de prueba': 'Test matrix',
+  'Enviar a Jira': 'Send to Jira', 'Enviando…': 'Sending…', 'Enviado a Jira': 'Sent to Jira',
+  'Reintentar envío': 'Retry sending', 'Ver tarea Jira': 'Open Jira task',
+  'Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.':
+    'Paste the Jira project or board URL. EviTest reads the project key from the URL; you can use the same project for multiple labs.',
+  'Configura la URL del proyecto o tablero Jira en el laboratorio para habilitar el envío.':
+    'Set the Jira project or board URL in this lab to enable sending.',
+  'Se completa automáticamente cuando Jira confirma la creación de la tarea.':
+    'Filled automatically when Jira confirms the task creation.',
+  'Tarea enviada a Jira.': 'Task sent to Jira.',
   'Resumen de ejecución de la matriz': 'Test matrix execution summary', 'Volver a laboratorios': 'Back to labs',
   'Nombre de la evidencia': 'Evidence name', 'ID de caso': 'Case ID', 'Identificador': 'Identifier',
   'Últimas evidencias de pruebas.': 'Latest test evidence.', 'Últimas evidencias': 'Latest evidence',
@@ -804,6 +813,10 @@ const allureAnchor = value => externalAnchor(value, 'Abrir reporte Allure')
 const jiraProjectAnchor = value => externalAnchor(value, 'Abrir proyecto en Jira')
 const jiraTicketAnchor = value => externalAnchor(value, 'Abrir ticket en Jira')
 const jiraControl = (name, value, label) => control(name, value, undefined, { label, type: 'url', maxLength: 2048, full: true })
+const jiraTicketField = value => '<label class="full">URL del ticket en Jira<input name="jiraTicketUrl" type="url" readonly value="'
+  + escape(value || '') + '" placeholder="Se completa automáticamente cuando Jira confirma la creación de la tarea."></label>'
+  + (value ? '<small class="full">' + externalAnchor(value, 'Abrir tarea en Jira') + '</small>'
+    : '<small class="full">Se completa automáticamente cuando Jira confirma la creación de la tarea.</small>')
 
 function renderLabs(labs) {
   const editable = canEdit()
@@ -867,6 +880,7 @@ async function labDialog(lab) {
     + (!lab && !canCreateInTeam ? '<p class="helper full">Necesitas que un administrador te asigne a un team para crear proyectos y laboratorios.</p>' : '')
     + control('cycle', lab?.cycle, undefined, { label: 'Nombre del laboratorio', required: true })
     + jiraControl('jiraProjectUrl', lab?.jiraProjectUrl, 'URL del proyecto en Jira')
+    + '<p class="helper full">Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.</p>'
     + allureControl(lab?.allureUrl) + '<div class="actions full"><button type="submit" class="primary">Guardar</button>'
     + '<button type="button" id="use-example-allure">Usar URL de Fidelidad Chile</button></div>'
     + '<p class="full error" id="lab-error" role="alert"></p></form>', true)
@@ -912,12 +926,20 @@ function renderLab(lab) {
       ? Number(item.evidenceCount) > 0 : item.outcome === matrixCaseFilter))
   const rows = visibleCases.map(({ item, index }) => '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
-    + escape(item.name) + '</button>' + (item.jiraTicketUrl ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
+    + escape(item.name) + '</button>' + (item.jiraIssueUrl ? '<small>' + externalAnchor(item.jiraIssueUrl, 'Ver tarea Jira') + '</small>' : '')
+    + (item.jiraTicketUrl && item.jiraTicketUrl !== item.jiraIssueUrl
+      ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
     + '</td><td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + (item.evidenceCount
       ? '<button class="link" data-case-evidence="' + index + '">Ver ' + item.evidenceCount + '</button>' : '0')
     + '</td>' + (canEdit() ? '<td><div class="actions"><button data-case-upload="' + index + '">Subir evidencia</button>'
       + '<button data-case-batch="' + index + '">Subir varias imágenes</button>'
-      + '<button data-case-edit="' + index + '">Editar</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
+      + '<button data-case-edit="' + index + '">Editar</button>'
+      + '<button data-case-jira="' + index + '"' + (['sent', 'sending'].includes(item.jiraSyncStatus) || !lab.jiraProjectUrl ? ' disabled' : '')
+      + (!lab.jiraProjectUrl ? ' title="Configura la URL del proyecto o tablero Jira en el laboratorio para habilitar el envío."'
+        : item.jiraSyncError ? ' title="' + escape(item.jiraSyncError) + '"' : '') + '>'
+      + (item.jiraSyncStatus === 'sent' ? 'Enviado a Jira' : item.jiraSyncStatus === 'sending'
+        ? 'Enviando…' : item.jiraSyncStatus === 'failed' ? 'Reintentar envío' : 'Enviar a Jira')
+      + '</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
   main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
     '<button id="back-labs" class="action-highlight">Volver a laboratorios</button>')
     + '<section class="panel"><h2>Resumen de ejecución de la matriz</h2><dl class="dashboard-stats matrix-summary">'
@@ -932,6 +954,7 @@ function renderLab(lab) {
     + (canEdit() ? '<button id="edit-lab">Editar laboratorio</button><button id="rename-project">Renombrar proyecto</button><button id="delete-lab" class="danger">Eliminar laboratorio</button>'
       + '<button class="primary" id="new-case">Agregar caso</button>' : '')
     + '</div></div>' + (lab.allureUrl ? '<p class="helper">' + allureLegend + '</p>' : '')
+    + (!lab.jiraProjectUrl ? '<p class="helper">Configura la URL del proyecto o tablero Jira en el laboratorio para habilitar el envío.</p>' : '')
     + table(['Caso', 'Nombre', 'Estado', 'Evidencias', ...(canEdit() ? ['Acciones'] : [])], rows,
       lab.cases.length ? 'No hay casos para este estado.' : 'Agrega el primer caso a la matriz.') + '</section>'
   $('#back-labs').onclick = () => { activeLab = ''; load() }
@@ -953,6 +976,18 @@ function renderLab(lab) {
   for (const button of $$('[data-case-upload]')) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.caseUpload])
   for (const button of $$('[data-case-batch]')) button.onclick = () => matrixImageDialog(lab, lab.cases[button.dataset.caseBatch])
   for (const button of $$('[data-case-edit]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseEdit])
+  for (const button of $$('[data-case-jira]')) button.onclick = async () => {
+    const item = lab.cases[button.dataset.caseJira]
+    button.disabled = true
+    button.textContent = 'Enviando…'
+    try {
+      const result = await api(path + '/cases/' + item.id + '/jira', { method: 'POST', data: {} })
+      toast(result.issueKey ? (user?.language === 'en'
+        ? 'Jira task ' + result.issueKey + ' was created and linked to this case.'
+        : 'Jira creó la tarea ' + result.issueKey + ' y quedó vinculada al caso.') : 'Tarea enviada a Jira.')
+    } catch (error) { toast(error.message, true) }
+    await load('functional', { preserveScroll: true })
+  }
   for (const button of $$('[data-case-delete]')) button.onclick = () => {
     const item = lab.cases[button.dataset.caseDelete]
     confirmDelete(path + '/cases/' + item.id, 'Eliminar caso', {
@@ -1058,7 +1093,7 @@ function caseDialog(lab, item, onCreate) {
       + '<p><strong>Canal</strong><br>' + escape(item.channel || '—') + '</p>'
       + '<div class="full"><h3>Pasos</h3><p class="case-text">' + escape(item.steps || '—') + '</p></div>'
       + '<div class="full"><h3>Resultado esperado</h3><p class="case-text">' + escape(item.expected || '—') + '</p></div>'
-      + jiraTicketAnchor(item.jiraTicketUrl) + '</div>', true)
+      + jiraTicketField(item.jiraTicketUrl) + '</div>', true)
     return
   }
   openDialog(item ? 'Editar caso' : 'Agregar caso', '<form class="dialog-body grid" id="case-form">'
@@ -1067,7 +1102,7 @@ function caseDialog(lab, item, onCreate) {
     + control('businessFunction', item?.businessFunction, undefined, { label: 'Función de negocio' })
     + control('emailTemplate', item?.emailTemplate, undefined, { label: 'Template de correo' })
     + control('channel', item?.channel, undefined, { label: 'Canal' })
-    + jiraControl('jiraTicketUrl', item?.jiraTicketUrl, 'URL del ticket en Jira')
+    + jiraTicketField(item?.jiraTicketUrl)
     + control('steps', item?.steps, undefined, { label: 'Pasos', type: 'textarea', full: true })
     + control('expected', item?.expected, undefined, { label: 'Resultado esperado', type: 'textarea', full: true })
     + '<div class="actions full"><button class="primary">Guardar caso</button></div>'
@@ -1079,6 +1114,7 @@ function caseDialog(lab, item, onCreate) {
   }
   bind(form, async () => {
     const values = data(form)
+    delete values.jiraTicketUrl
     const saved = await api('/functional-labs/' + lab.id + '/cases' + (item ? '/' + item.id : ''),
       { method: item ? 'PUT' : 'POST', data: values })
     closeDialog()

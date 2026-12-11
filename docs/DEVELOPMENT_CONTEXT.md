@@ -55,6 +55,7 @@ La bandeja permite buscar por caso, variante, nombre de evidencia y campos del d
 - Las APIs deben filtrar por team los proyectos, laboratorios, casos, evidencias y adjuntos, dashboard, pruebas no funcionales y reportes. No basta con ocultar proyectos en la interfaz.
 - La presencia online es efímera y se mantiene en memoria; una sesión se considera activa durante la ventana de actividad definida por backend. El contador del menú y la columna online/offline para administradores reutilizan esa presencia.
 - El log en vivo de aplicación es opt-in desde Auditoría y debe apagarse al salir de esa vista. Las métricas de DB no deben ejecutar consultas pesadas por cada fila de auditoría.
+- La integración Jira crea una única tarea estándar por caso de matriz, asignada a la cuenta autenticada por `TOKEN_JIRA`/`JIRA_EMAIL` (el `accountId` se resuelve con `/myself`); el campo URL del ticket en el caso es de solo lectura y refleja la tarea creada. Envía las imágenes originales y archivos actuales del caso y permite reintentar errores sin duplicar issues. Cada laboratorio guarda su propia URL de proyecto o tablero Jira; EviTest extrae la clave del proyecto de esa URL, y varios laboratorios pueden usar la misma clave. El ID del tablero no se necesita al crear una tarea. Jira Cloud se configura en el backend con `TOKEN_JIRA`, `JIRA_EMAIL` y `JIRA_SITE_URL`. Los tokens con alcance requieren `read:jira-user`, `read:jira-work` y `write:jira-work`.
 
 ### Cliente iOS
 

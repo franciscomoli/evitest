@@ -1,3 +1,7 @@
+x-api-build: &api-build
+  context: ..
+  dockerfile: deploy/api.Dockerfile
+
 services:
   db:
     image: ${TEST_DB_IMAGE:-mysql:8.4}
@@ -13,10 +17,20 @@ services:
       interval: 2s
       timeout: 4s
       retries: 30
+  jira:
+    build: *api-build
+    environment:
+      PORT: 8788
+    volumes:
+      - .:/app/tests:ro
+    command: [node, tests/jira-mock.mjs]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8788/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
   api:
-    build: &api-build
-      context: ..
-      dockerfile: deploy/api.Dockerfile
+    build: *api-build
     environment:
       DB_HOST: db
       DB_NAME: evitest_functional
@@ -25,10 +39,17 @@ services:
       DATA_KEY: 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233'
       DEMO_MODE: "1"
       PUBLIC_ORIGIN: http://api:8787
+      JIRA_SITE_URL: https://jira.example.test
+      JIRA_API_BASE_URL: http://jira:8788
+      JIRA_CLOUD_ID: functional-test-cloud
+      JIRA_EMAIL: jira-owner@evitest.test
+      TOKEN_JIRA: functional-jira-token
     volumes:
       - ../frontend:/app/frontend:ro
     depends_on:
       db:
+        condition: service_healthy
+      jira:
         condition: service_healthy
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -39,6 +60,7 @@ services:
     build: *api-build
     environment:
       TEST_ORIGIN: http://api:8787
+      JIRA_MOCK_ORIGIN: http://jira:8788
     volumes:
       - .:/app/tests:ro
     command: [node, --test, tests/functional.test.mjs]
@@ -51,6 +73,7 @@ services:
       dockerfile: browser.Dockerfile
     environment:
       TEST_ORIGIN: http://api:8787
+      JIRA_MOCK_ORIGIN: http://jira:8788
     volumes:
       - .:/tests:ro
     depends_on:

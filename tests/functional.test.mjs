@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs'
 import sharp from 'sharp'
 
 const origin = process.env.TEST_ORIGIN
+const jiraMockOrigin = process.env.JIRA_MOCK_ORIGIN
 let admin
 let editor
 let viewer
@@ -222,8 +223,7 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const lab = { project: 'Proyecto de matriz', cycle: 'Laboratorio POS', allureUrl: 'https://example.test/allure/',
     jiraProjectUrl: 'https://jira.example.test/projects/POS' }
   const matrixCase = { caseId: 'TC-001', name: 'Venta', steps: 'Pagar', expected: 'Boleta emitida',
-    businessFunction: 'Acumulación de puntos', emailTemplate: 'Confirmación de compra', channel: 'POS',
-    jiraTicketUrl: 'https://jira.example.test/browse/POS-1' }
+    businessFunction: 'Acumulación de puntos', emailTemplate: 'Confirmación de compra', channel: 'POS' }
   await viewer('/functional-labs', 403, { method: 'POST', data: lab })
   await editor('/functional-labs', 400, { method: 'POST', data: { ...lab, allureUrl: 'javascript:alert(1)' } })
   await editor('/functional-labs', 400, { method: 'POST', data: { ...lab, jiraProjectUrl: 'http://jira.example.test/projects/POS' } })
@@ -240,11 +240,13 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   await editor('/functional-labs', 409, { method: 'POST', data: lab })
   await editor(path, 200, { method: 'PUT', data: { ...lab, cycle: 'Laboratorio renombrado' } })
   await editor(path, 200, { method: 'PUT', data: lab })
-  await editor(path + '/cases', 400, { method: 'POST', data: { ...matrixCase, jiraTicketUrl: 'javascript:alert(1)' } })
-  const { id: caseId } = await (await editor(path + '/cases', 201, { method: 'POST', data: matrixCase })).json()
+  const { id: caseId } = await (await editor(path + '/cases', 201, {
+    method: 'POST', data: { ...matrixCase, jiraTicketUrl: 'https://attacker.example/browse/FAKE-1' }
+  })).json()
   const createdCase = (await (await viewer(path)).json()).cases[0]
   assert.deepEqual([createdCase.businessFunction, createdCase.emailTemplate, createdCase.channel],
     ['Acumulación de puntos', 'Confirmación de compra', 'POS'])
+  assert.equal(createdCase.jiraTicketUrl, null, 'La URL de Jira no se debe aceptar desde el formulario del caso')
   assert.deepEqual(await progress(), [1, 0, 0, 1])
   await editor(path + '/cases', 409, { method: 'POST', data: matrixCase })
   const updatedTicket = 'https://jira.example.test/browse/POS-2'
@@ -266,7 +268,7 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const detail = await (await viewer(path)).json()
   assert.equal(detail.allureUrl, lab.allureUrl)
   assert.equal(detail.jiraProjectUrl, lab.jiraProjectUrl)
-  assert.equal(detail.cases[0].jiraTicketUrl, updatedTicket)
+  assert.equal(detail.cases[0].jiraTicketUrl, null, 'La URL de Jira solo se actualiza desde la integración')
   assert.equal(detail.cases[0].name, 'Venta aprobada')
   assert.equal(Number(detail.cases[0].evidenceCount), 2)
   assert.equal(detail.cases[0].outcome, 'Fallido')
@@ -331,6 +333,82 @@ test('la matriz se vincula a evidencias y el dashboard agrupa cada ejecución', 
   const preserved = await (await viewer('/dashboard?' + filter)).json()
   assert.equal(preserved.totalCases, 2)
   assert.equal(preserved.items.find(item => item.executionId === linked.executionId).matrixCaseId, null)
+})
+
+test('Jira crea, asigna y vincula una sola tarea usando la URL de cada laboratorio', async () => {
+  await fetch(jiraMockOrigin + '/__reset', { method: 'POST' })
+  const projectUrl = 'https://jira.example.test/jira/software/c/projects/QA/boards/10970/backlog'
+  const labData = { project: 'Laboratorios Jira', cycle: 'Regresión A', jiraProjectUrl: projectUrl }
+  const { id: labId } = await (await editor('/functional-labs', 201, { method: 'POST', data: labData })).json()
+  const { id: secondLabId } = await (await editor('/functional-labs', 201, {
+    method: 'POST', data: { ...labData, cycle: 'Regresión B' }
+  })).json()
+  assert.equal((await (await viewer('/functional-labs/' + secondLabId)).json()).jiraProjectUrl, projectUrl,
+    'Dos laboratorios pueden apuntar a la misma URL de Jira')
+
+  const labPath = '/functional-labs/' + labId
+  const { id: caseId } = await (await editor(labPath + '/cases', 201, { method: 'POST', data: {
+    caseId: 'TC-JIRA-1', name: 'Compra desde EviTest', steps: 'Completar compra', expected: 'Compra registrada',
+    jiraTicketUrl: 'https://attacker.example/browse/FAKE-2'
+  } })).json()
+  const beforeSend = (await (await viewer(labPath)).json()).cases[0]
+  assert.equal(beforeSend.jiraTicketUrl, null)
+
+  const sentResponse = await editor(labPath + '/cases/' + caseId + '/jira', 200, { method: 'POST', data: {} })
+  const sent = await sentResponse.json()
+  assert.equal(sent.status, 'sent')
+  assert.equal(sent.issueKey, 'QA-1001')
+  assert.equal(sent.url, 'https://jira.example.test/browse/QA-1001')
+
+  const state = await (await fetch(jiraMockOrigin + '/__state')).json()
+  assert.equal(state.createCount, 1)
+  assert.equal(state.projectReads, 1, 'El proyecto se valida antes de la búsqueda/creación')
+  assert.equal(state.issues[0].fields.project.key, 'QA')
+  assert.deepEqual(state.issues[0].fields.assignee, { accountId: 'jira-self-account' })
+  assert.ok(state.issues[0].fields.labels.includes('evitest-case-' + caseId.replaceAll('-', '')))
+
+  const sentCase = (await (await viewer(labPath)).json()).cases[0]
+  assert.equal(sentCase.jiraTicketUrl, sent.url)
+  assert.equal(sentCase.jiraSyncStatus, 'sent')
+  const repeated = await (await editor(labPath + '/cases/' + caseId + '/jira', 200, { method: 'POST', data: {} })).json()
+  assert.equal(repeated.issueKey, sent.issueKey)
+  assert.equal((await (await fetch(jiraMockOrigin + '/__state')).json()).createCount, 1,
+    'Reintentar una tarea creada no debe duplicarla')
+
+  const unconfigured = { project: 'Laboratorio sin destino Jira', cycle: 'Sin Jira' }
+  const { id: noJiraLabId } = await (await editor('/functional-labs', 201, { method: 'POST', data: unconfigured })).json()
+  const { id: noJiraCaseId } = await (await editor('/functional-labs/' + noJiraLabId + '/cases', 201, {
+    method: 'POST', data: { caseId: 'TC-NO-JIRA', name: 'Sin destino' }
+  })).json()
+  const missingUrl = await (await editor('/functional-labs/' + noJiraLabId + '/cases/' + noJiraCaseId + '/jira', 400,
+    { method: 'POST', data: {} })).json()
+  assert.match(missingUrl.error, /Configura la URL del proyecto o tablero Jira/)
+
+  const invalidUrlLab = { project: 'Laboratorio URL Jira inválida', cycle: 'Sin clave',
+    jiraProjectUrl: 'https://jira.example.test/secure/Dashboard.jspa' }
+  const { id: invalidUrlLabId } = await (await editor('/functional-labs', 201, {
+    method: 'POST', data: invalidUrlLab
+  })).json()
+  const { id: invalidUrlCaseId } = await (await editor('/functional-labs/' + invalidUrlLabId + '/cases', 201, {
+    method: 'POST', data: { caseId: 'TC-BAD-URL', name: 'URL sin proyecto' }
+  })).json()
+  const noProjectKey = await (await editor('/functional-labs/' + invalidUrlLabId + '/cases/' + invalidUrlCaseId + '/jira', 400,
+    { method: 'POST', data: {} })).json()
+  assert.match(noProjectKey.error, /No se encontró la clave del proyecto Jira/)
+
+  const missingProjectLab = { project: 'Laboratorio proyecto inexistente', cycle: 'Proyecto missing',
+    jiraProjectUrl: 'https://jira.example.test/jira/software/projects/MISSING/boards/10970' }
+  const { id: missingProjectLabId } = await (await editor('/functional-labs', 201, {
+    method: 'POST', data: missingProjectLab
+  })).json()
+  const { id: missingProjectCaseId } = await (await editor('/functional-labs/' + missingProjectLabId + '/cases', 201, {
+    method: 'POST', data: { caseId: 'TC-MISSING', name: 'Proyecto inexistente' }
+  })).json()
+  const missingProject = await (await editor('/functional-labs/' + missingProjectLabId + '/cases/' + missingProjectCaseId + '/jira', 502,
+    { method: 'POST', data: {} })).json()
+  assert.match(missingProject.error, /No se encontró el proyecto Jira “MISSING”/)
+  assert.equal((await (await fetch(jiraMockOrigin + '/__state')).json()).createCount, 1,
+    'No se crea tarea si Jira no encuentra el proyecto del laboratorio')
 })
 
 test('renombrar proyecto y laboratorio conserva sus IDs, evidencias y métricas filtradas', async () => {
