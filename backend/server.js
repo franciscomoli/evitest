@@ -544,7 +544,7 @@ async function accessibleProjectId(db, req, name, teamId, { allowCreate = true }
 app.get('/api/me', (req, res) => res.json(req.user))
 app.put('/api/me/preferences', async (req, res) => {
   const language = req.body?.language
-  if (!['es', 'en'].includes(language)) fail(400, 'Idioma no válido.')
+  if (!['es', 'en', 'ja'].includes(language)) fail(400, 'Idioma no válido.')
   await transaction(async db => {
     await db.execute('UPDATE qa_users SET language=? WHERE id=?', [language, req.user.id])
     await audit(db, req.user.id, 'user.language.update')

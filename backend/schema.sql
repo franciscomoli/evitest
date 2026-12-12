@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS qa_users (
   id CHAR(36) PRIMARY KEY, email VARCHAR(254) NOT NULL UNIQUE,
   password VARCHAR(200) NOT NULL, role ENUM('admin','editor','viewer') NOT NULL,
-  language ENUM('es','en') NOT NULL DEFAULT 'es',
+  language ENUM('es','en','ja') NOT NULL DEFAULT 'es',
   enabled BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE TABLE IF NOT EXISTS qa_sessions (

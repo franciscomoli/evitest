@@ -33,7 +33,7 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 ## Presencia online e idioma
 
 - Presencia online es temporal, calculada desde actividad de sesiones en memoria y sin polling intensivo por usuario.
-- El idioma es preferencia persistente de cada usuario; las pantallas nuevas deben incluir traducciones y conservar su estado al navegar.
+- El idioma es preferencia persistente de cada usuario; la aplicación web admite español, inglés y japonés. Las pantallas nuevas deben incluir traducciones y conservar su estado al navegar.
 - Los números recientes de SMS se guardan localmente en iOS (máximo tres) y no se envían a la base de datos.
 
 ## Teams y acceso a proyectos

@@ -654,6 +654,7 @@ test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas p
   await click('#preferences-form button[type=submit]')
   await heading('My account')
   assert.equal(await evaluate('return document.documentElement.lang'), 'en')
+  assert.equal(await evaluate('return document.querySelector("#workspace .brand small").textContent'), 'Test Management')
 
   for (const [view, title] of [
     ['dashboard', 'Dashboard'], ['functional', 'Functional tests'], ['nonFunctional', 'Non-functional'],
@@ -692,11 +693,28 @@ test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas p
   assert.match(reportText, /Created to/)
 
   await click('#profile')
-  await heading('My account')
+  await shown('#preferences-form [name=language]')
+  await click('#preferences-form [name=language] option[value=ja]')
+  await click('#preferences-form button[type=submit]')
+  await heading('マイアカウント')
+  assert.equal(await evaluate('return document.documentElement.lang'), 'ja')
+  assert.equal(await evaluate('return document.querySelector("#workspace .brand small").textContent'), 'テスト管理')
+  for (const [view, title] of [
+    ['dashboard', 'ダッシュボード'], ['functional', '機能テスト'], ['nonFunctional', '非機能テスト'],
+    ['security', 'セキュリティ'], ['templates', 'OCRテンプレート'], ['audit', '監査'], ['users', 'ユーザー'],
+    ['evidences', '証拠'], ['reports', 'レポート']
+  ]) {
+    await click('[data-view="' + view + '"]')
+    await heading(title)
+  }
+
+  await click('#profile')
+  await heading('マイアカウント')
   await click('#preferences-form [name=language] option[value=es]')
   await click('#preferences-form button[type=submit]')
   await heading('Mi cuenta')
   assert.equal(await evaluate('return document.documentElement.lang'), 'es')
+  assert.equal(await evaluate('return document.querySelector("#workspace .brand small").textContent'), 'GESTIÓN DE PRUEBAS')
   await click('[data-view=evidences]')
   await heading('Evidencias')
   assert.equal((await evaluate('return document.querySelector("main").innerText')).includes('Bandeja de evidencias'), true)

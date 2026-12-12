@@ -73,7 +73,7 @@ La conversación original empezó con el despliegue local de backend/web, la con
 3. Dashboard con filtros de proyecto/laboratorio y métricas de ejecución; renombrado por IDs estables, fechas y drill-down de indicadores.
 4. Cliente iOS para capturas, reintentos, OCR compartido, plantillas por texto/regex, filtros de imagen, estado online y números SMS locales.
 5. Adjuntos PDF/DOCX con descargas autenticadas, administración/auditoría, log en vivo y métricas de almacenamiento.
-6. Preferencia de idioma por usuario; ajustes de traducción, búsqueda, presencia y reportes resumen por estado.
+6. Preferencia de idioma por usuario (español, inglés y japonés en la aplicación web); ajustes de traducción, búsqueda, presencia y reportes resumen por estado.
 
 Para ver los commits y sus detalles:
 

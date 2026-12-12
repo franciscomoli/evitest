@@ -18,6 +18,7 @@ const fields = {
   testUser: 'Usuario de prueba', observations: 'Observaciones', memberid: 'Member ID'
 }
 const english = {
+  'GESTIÓN DE PRUEBAS': 'Test Management',
   'Dashboard': 'Dashboard', 'Evidencias': 'Evidence', 'Pruebas funcionales': 'Functional tests',
   'No Funcionales': 'Non-functional', 'Limpiar filtros': 'Clear filters',
   'Seguridad': 'Security', 'Reportes': 'Reports',
@@ -241,6 +242,183 @@ const english = {
   'Buscar evidencia': 'Search evidence', 'Caso, variante, nombre, folio, proyecto, tienda, total...': 'Case, variant, name, reference number, project, store, total...',
   'Sin variante': 'No variant', 'No se encontraron resultados.': 'No results found.'
 }
+const japanese = {
+  'GESTIÓN DE PRUEBAS': 'テスト管理',
+  'Dashboard': 'ダッシュボード', 'Evidencias': '証拠', 'Pruebas funcionales': '機能テスト',
+  'No Funcionales': '非機能テスト', 'Limpiar filtros': 'フィルターをクリア', 'Seguridad': 'セキュリティ',
+  'Reportes': 'レポート', 'Plantillas OCR': 'OCRテンプレート', 'Auditoría': '監査', 'Usuarios': 'ユーザー',
+  'Mi cuenta': 'マイアカウント', 'Administrador': '管理者', 'Editor QA': 'QA編集者', 'Lector': '閲覧者',
+  'Iniciar sesión': 'ログイン', 'Accede a tu espacio de pruebas.': 'テストスペースにアクセス',
+  'Correo electrónico': 'メールアドレス', 'Contraseña': 'パスワード', 'Ingresar': 'ログイン',
+  'Cerrar sesión': 'ログアウト', 'Espacio QA': 'QAスペース', 'Notificaciones': '通知', 'Cargando…': '読み込み中…',
+  'Perfil y preferencias de la aplicación.': 'プロフィールとアプリの設定', 'Perfil': 'プロフィール', 'Rol': '役割',
+  'Preferencias': '設定', 'Idioma de la aplicación': 'アプリの表示言語', 'Guardar preferencias': '設定を保存',
+  'Preferencias guardadas.': '設定を保存しました。', 'Cambiar contraseña': 'パスワードを変更',
+  'Contraseña actual': '現在のパスワード', 'Nueva contraseña': '新しいパスワード',
+  'Confirmar nueva contraseña': '新しいパスワードを確認', 'Actualizar contraseña': 'パスワードを更新',
+  'Las contraseñas nuevas no coinciden.': '新しいパスワードが一致しません。', 'Contraseña actualizada.': 'パスワードを更新しました。',
+  'Resultados de las ejecuciones registradas en Evidencias.': '証拠に記録されたテスト実行の結果',
+  'Casos totales': 'テストケース総数', 'Casos en matrices': 'マトリックス内のケース', 'Casos con evidencia': '証拠付きケース',
+  'Ejecuciones': '実行', 'En revisión': '確認中', 'Aprobadas': '合格', 'Fallidas': '失敗', 'Bloqueadas': 'ブロック',
+  'Pendientes de resultado': '結果待ち', 'Proyecto': 'プロジェクト', 'Laboratorio': 'ラボ',
+  'Todos los proyectos': 'すべてのプロジェクト', 'Todos los laboratorios': 'すべてのラボ', 'Todo el proyecto': 'プロジェクト全体',
+  'Desde': '開始日', 'Hasta': '終了日', 'Filtrar': '絞り込む', 'Limpiar': 'クリア',
+  'Casos totales cuenta los casos de matriz y los casos con evidencia que no están asociados a una matriz. Casos con evidencia cuenta casos únicos con al menos una evidencia. Pendientes de resultado cuenta los casos de matriz sin evidencia. Las fechas filtran las evidencias.':
+    '合計ケース数には、マトリックス内のケースとマトリックスに関連付けられていない証拠付きケースが含まれます。証拠付きケース数は、証拠が1件以上あるケースの数です。結果待ちには証拠のないマトリックス内のケースが含まれます。日付は証拠を絞り込みます。',
+  'Caso': 'ケース', 'Nombre': '名前', 'Proyecto / Laboratorio': 'プロジェクト / ラボ', 'Estado': '状態',
+  'Ejecución': '実行', 'Fecha': '日付', 'Resultado': '結果', 'Revisión': '確認', 'Confirmada': '確認済み',
+  'No hay registros para estos filtros.': '条件に一致する記録はありません。', 'Anterior': '前へ', 'Siguiente': '次へ',
+  'Volver a ejecuciones': '実行一覧に戻る', 'Detalle': '詳細', 'Pendiente': '保留中', 'Aprobado': '合格',
+  'Fallido': '失敗', 'Bloqueado': 'ブロック', 'Activo': '有効', 'Inactiva': '無効', 'Activa': '有効',
+  'Deshabilitada': '無効', 'Sí': 'はい', 'No': 'いいえ', 'Guardar': '保存', 'Cancelar': 'キャンセル',
+  'Eliminar': '削除', 'Editar': '編集', 'Buscar': '検索', 'Ver': '表示', 'Abrir': '開く', 'Crear': '作成',
+  'Nuevo': '新規', 'Acciones': '操作', 'Correo': 'メール', 'Cuenta': 'アカウント', 'Administrar': '管理',
+  'Gestiona los accesos y permisos del espacio QA.': 'QAスペースのアクセスと権限を管理します。',
+  'Nuevo usuario': '新しいユーザー', 'No hay usuarios.': 'ユーザーはいません。', 'Usuario guardado.': 'ユーザーを保存しました。',
+  'Teams': 'チーム', 'Crea equipos y administra a sus integrantes desde cada usuario.': 'チームを作成し、ユーザーごとにメンバーを管理します。',
+  'Nombre del team': 'チーム名', 'Crear team': 'チームを作成', 'Guardar nombre': '名前を保存', 'Eliminar team': 'チームを削除',
+  'usuarios': 'ユーザー', 'proyectos': 'プロジェクト', 'Asignar teams a usuario': 'ユーザーにチームを割り当て',
+  'Usuario': 'ユーザー', 'Guardar teams': 'チームを保存', 'Equipo del proyecto': 'プロジェクトのチーム',
+  'Teams asociados': '所属チーム', 'El usuario verá los proyectos de todos los teams seleccionados.': 'ユーザーには選択したすべてのチームのプロジェクトが表示されます。',
+  'Sin usuarios asignados': 'ユーザーは割り当てられていません', 'Team': 'チーム', 'Guardar asignación': '割り当てを保存',
+  'Crear proyecto': 'プロジェクトを作成', 'Sin equipo': 'チームなし', 'Selecciona un team': 'チームを選択', 'Equipo': 'チーム',
+  'Equipo de un proyecto nuevo': '新しいプロジェクトのチーム', 'Tipo de documento': '書類の種類', 'Folio': '伝票番号',
+  'Fecha del documento': '書類の日付', 'Hora': '時刻', 'Total': '合計', 'Tienda': '店舗', 'Caja o terminal': 'レジ / 端末',
+  'Medio de pago': '支払方法', 'Ciclo': 'サイクル', 'Variante': 'バリエーション', 'Ambiente': '環境',
+  'Usuario de prueba': 'テストユーザー', 'Observaciones': '備考', 'Boleta': 'レシート', 'Comprobante de pago': '支払証明書',
+  'Nota de crédito': 'クレジットノート', 'Otro': 'その他', 'Pruebas': 'テスト', 'Funcionales': '機能テスト', 'Aprobada': '合格',
+  'Mixto': '混在', 'Creado': '作成日', 'Casos': 'ケース', 'Avance': '進捗', 'Pasados': '合格', 'Pendientes': '保留中',
+  'Casos ejecutados': '実行済みケース', 'Origen': '送信元', 'App iOS': 'iOSアプリ', 'Histórico': '履歴',
+  'Matriz de prueba': 'テストマトリックス', 'Enviar a Jira': 'Jiraに送信', 'Enviando…': '送信中…', 'Enviado a Jira': 'Jiraに送信済み',
+  'Reintentar envío': '再送信', 'Ver tarea Jira': 'Jiraのタスクを表示',
+  'Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.':
+    'JiraプロジェクトまたはボードのURLを貼り付けてください。EviTestはURLからプロジェクトキーを取得します。同じプロジェクトを複数のラボで使用できます。',
+  'Configura la URL del proyecto o tablero Jira en el laboratorio para habilitar el envío.': '送信を有効にするには、ラボでJiraプロジェクトまたはボードのURLを設定してください。',
+  'Se completa automáticamente cuando Jira confirma la creación de la tarea.': 'Jiraでタスクが作成されると自動入力されます。',
+  'Tarea enviada a Jira.': 'タスクをJiraに送信しました。', 'Resumen de ejecución de la matriz': 'マトリックス実行サマリー',
+  'Volver a laboratorios': 'ラボ一覧に戻る', 'Nombre de la evidencia': '証拠名', 'ID de caso': 'ケースID',
+  'Identificador': '識別子', 'Últimas evidencias de pruebas.': '最新のテスト証拠。', 'Últimas evidencias': '最新の証拠',
+  'Captura, revisa y encuentra las pruebas de tus ejecuciones POS.': 'POSテスト実行の証拠を記録、確認、検索します。',
+  'Todos': 'すべて', 'Seleccionar': '選択', 'Adjuntar': '添付', 'Descargar': 'ダウンロード', 'Subir': 'アップロード',
+  'Vista previa': 'プレビュー', 'Reconocer OCR': 'OCRを実行', 'Plantilla': 'テンプレート', 'Aplicar': '適用',
+  'Reintentar': '再試行', 'Sin lectura': '読み取りなし', 'Archivo': 'ファイル', 'Evidencias e imágenes': '証拠と画像',
+  'Archivos adjuntos': '添付ファイル', 'Tamaño total': '合計サイズ', 'Matrices de prueba por proyecto.': 'プロジェクト別テストマトリックス。',
+  'No hay laboratorios.': 'ラボはありません。', 'Nuevo laboratorio': '新しいラボ', 'Herramienta': 'ツール',
+  'Nombre de la prueba': 'テスト名', 'Reporte HTML': 'HTMLレポート', 'Opcional. Archivos HTML de hasta 2 MB.': '任意。HTMLファイルは最大2 MBです。',
+  'Guardar prueba': 'テストを保存', 'Prueba guardada.': 'テストを保存しました。', 'Nueva prueba': '新しいテスト',
+  'Nombre del proyecto': 'プロジェクト名', 'Nombre del laboratorio': 'ラボ名', 'Revisa el rango de fechas.': '日付範囲を確認してください。',
+  'Esta sección no está disponible. Recarga la página.': 'このセクションは利用できません。ページを再読み込みしてください。',
+  'No se pudo completar la solicitud.': 'リクエストを完了できませんでした。', 'Resultados de OCR': 'OCR結果', 'Texto reconocido': '認識されたテキスト',
+  'Mejorar contraste para OCR': 'OCRのコントラストを強調', 'Ver log': 'ログを表示', 'Apagar': '停止', 'Log en tiempo real': 'リアルタイムログ',
+  'Fecha de creación': '作成日', 'Fecha de la evidencia': '証拠の日付', 'Hora de la evidencia': '証拠の時刻',
+  'Formato inválido': '形式が正しくありません', 'No se encontraron evidencias.': '証拠が見つかりません。', 'No hay evidencias.': '証拠はありません。',
+  'Buscar proyecto o laboratorio': 'プロジェクトまたはラボを検索', 'Nombre del proyecto o laboratorio': 'プロジェクト名またはラボ名',
+  'No hay proyectos o laboratorios que coincidan.': '一致するプロジェクトまたはラボはありません。',
+  'Estado de conexión': '接続状態', 'En línea': 'オンライン', 'Desconectado': 'オフライン', 'Confirmar': '確認',
+  'Rechazar': '却下', 'Pendiente de confirmación': '確認待ち', 'Aprobado y confirmado': '合格・確認済み',
+  'Español': 'スペイン語', 'Tu cuenta': '自分のアカウント', 'Idioma no válido.': '言語が無効です。',
+  'La contraseña actual no coincide.': '現在のパスワードが一致しません。',
+  'La nueva contraseña debe tener entre 12 y 200 caracteres.': '新しいパスワードは12〜200文字で入力してください。',
+  'Tu rol no tiene permiso para esta acción.': 'この操作を行う権限がありません。', 'Correo o contraseña incorrectos.': 'メールアドレスまたはパスワードが正しくありません。',
+  'Inicia sesión.': 'ログインしてください。', 'La sesión expiró. Inicia sesión.': 'セッションの有効期限が切れました。ログインしてください。',
+  'La contraseña debe tener al menos 12 caracteres.': 'パスワードは12文字以上で入力してください。', 'Nueva contraseña (opcional)': '新しいパスワード（任意）',
+  'Aún no tienes notificaciones.': '通知はありません。', 'Marcar como leídas': '既読にする', 'Sin leer': '未読', 'Reconectando…': '再接続中…',
+  'Define los campos de tus boletas y notas de crédito.': 'レシートとクレジットノートの項目を設定します。',
+  'Consulta las plantillas disponibles para el OCR de evidencias.': '証拠のOCRに使用できるテンプレートを確認します。',
+  'Nueva plantilla': '新しいテンプレート', 'Nueva plantilla OCR': '新しいOCRテンプレート', 'Editar plantilla OCR': 'OCRテンプレートを編集',
+  'Ver plantilla': 'テンプレートを表示', 'Borrador': '下書き', 'Activar': '有効にする', 'Desactivar': '無効にする',
+  'Aún no hay plantillas.': 'テンプレートはまだありません。', 'Aún no hay plantillas activas.': '有効なテンプレートはありません。',
+  'Tipo de plantilla': 'テンプレートの種類', 'Nombre de la plantilla': 'テンプレート名', 'Imagen de prueba': 'テスト画像',
+  'Sube una foto del documento.': '書類の写真をアップロードしてください。', 'Imagen de referencia de la plantilla': 'テンプレートの参照画像',
+  'Campo': '項目', 'Método de lectura': '読み取り方法', 'Recuadro en la imagen': '画像内の範囲', 'Etiqueta en el texto': 'テキスト内のラベル',
+  'Posición relativa a una etiqueta': 'ラベルからの相対位置', 'Texto de la etiqueta': 'ラベルのテキスト', 'Ubicación del valor': '値の位置',
+  'A la derecha': '右側', 'Debajo': '下側', 'A la derecha o debajo': '右側または下側', 'Zona de la etiqueta': 'ラベルの範囲',
+  'Todo el documento': '書類全体', 'Encabezado': 'ヘッダー', 'Parte inferior': '下部', 'Guardar etiqueta': 'ラベルを保存',
+  'Guardar posición': '位置を保存', 'Etiquetas posibles': 'ラベル候補', 'Campos configurados': '設定済み項目', 'Probar OCR': 'OCRをテスト',
+  'Guardar plantilla': 'テンプレートを保存', 'Obtener texto con OCR': 'OCRでテキストを抽出', 'Asignar selección': '選択範囲を割り当て',
+  'Expresión regular': '正規表現', 'Asignar expresión regular': '正規表現を割り当て', 'Palabras clave': 'キーワード',
+  'Asignar palabras clave': 'キーワードを割り当て', 'Expresión regular válida': '有効な正規表現', 'Aún no hay campos asignados.': '項目はまだ割り当てられていません。',
+  'Probar mapeo': 'マッピングをテスト', 'Sube una imagen de prueba.': 'テスト画像をアップロードしてください。',
+  'Esta plantilla no tiene una imagen guardada.': 'このテンプレートには保存済みの画像がありません。',
+  'No se pudo abrir la imagen de referencia.': '参照画像を開けませんでした。', 'No se pudo abrir la imagen de prueba.': 'テスト画像を開けませんでした。',
+  'Leyendo imagen…': '画像を読み取り中…', 'Aplicando expresiones regulares…': '正規表現を適用中…', 'Aplicando plantilla…': 'テンプレートを適用中…',
+  'Leyendo texto…': 'テキストを読み取り中…', 'No se detectó texto en la imagen.': '画像からテキストを検出できませんでした。',
+  'No se detectaron resultados.': '結果を検出できませんでした。', 'Sin resultados.': '結果はありません。',
+  'Lectura general · Revisar': '全体読み取り · 要確認', 'Baja confianza · Revisar': '信頼度が低い · 要確認',
+  'Recortar y ajustar': '切り抜き・調整', 'Rotar a la izquierda': '左に回転', 'Rotar a la derecha': '右に回転',
+  'Recortar arriba': '上を切り抜く', 'Recortar abajo': '下を切り抜く', 'Recortar izquierda': '左を切り抜く', 'Recortar derecha': '右を切り抜く',
+  'Brillo': '明るさ', 'Contraste': 'コントラスト', 'Imagen de referencia': '参照画像', 'Tipo 1 · Manual': 'タイプ1 · 手動',
+  'Tipo 2 · Desde texto': 'タイプ2 · テキストから', 'Tipo 3 · Regex': 'タイプ3 · 正規表現', 'Nueva evidencia': '新しい証拠',
+  'Revisar evidencia': '証拠を確認', 'Toma una foto o selecciona un archivo.': '写真を撮影するか、ファイルを選択してください。',
+  'Esta evidencia no tiene imagen adjunta.': 'この証拠には画像が添付されていません。', 'Usar cámara': 'カメラを使う', 'Tomar foto': '写真を撮る',
+  'Cerrar cámara': 'カメラを閉じる', 'Subir imagen': '画像をアップロード', 'Editar desde el original': '元画像から編集',
+  'Marcar zona sensible': '機密領域をマーク', 'Deshacer zona': '領域を元に戻す', 'Terminar marcado': 'マークを完了',
+  'Leer texto con OCR': 'OCRでテキストを読み取る', 'Plantilla OCR': 'OCRテンプレート', 'Selecciona una plantilla': 'テンプレートを選択',
+  'Aplicar plantilla': 'テンプレートを適用', 'Reemplazar PDF o Word': 'PDFまたはWordを置き換える', 'Subir PDF o Word': 'PDFまたはWordをアップロード',
+  'Ningún archivo seleccionado': 'ファイルが選択されていません', 'Datos del documento': '書類データ', 'Ejecución de prueba': 'テスト実行',
+  'Adjunto actual:': '現在の添付ファイル：', 'Sin archivo adjunto.': '添付ファイルはありません。', 'Confirmar evidencia': '証拠を確認',
+  'Guardar pendiente': '保留として保存', 'Eliminar evidencia': '証拠を削除', 'Evidencia confirmada.': '証拠を確認済みにしました。',
+  'Renombrar proyecto': 'プロジェクト名を変更', 'Registrar evidencia': '証拠を登録', 'Buscar evidencia': '証拠を検索',
+  'Caso, variante, nombre, folio, proyecto, tienda, total...': 'ケース、バリエーション、名前、伝票番号、プロジェクト、店舗、合計…',
+  'Sin variante': 'バリエーションなし', 'Bandeja de evidencias': '証拠一覧', 'Filtros avanzados': '詳細フィルター',
+  'Fecha desde': '開始日', 'Fecha hasta': '終了日', 'Formato': '形式', 'Agrupación': 'グループ化', 'Todas': 'すべて',
+  'Evidencia': '証拠', 'Exportar': 'エクスポート', 'Seleccionar esta página': 'このページを選択', 'No se encontraron reportes.': 'レポートが見つかりません。',
+  'Encuentra y descarga los archivos generados para tus pruebas.': 'テストで生成されたファイルを検索してダウンロードします。',
+  'Reporte por proyecto o laboratorio': 'プロジェクトまたはラボ別レポート', 'Reporte': 'レポート', 'Agrupación': 'グループ化',
+  'Creado desde': '作成開始日', 'Creado hasta': '作成終了日', 'Estado de ejecución': '実行状態', 'Resumen de ejecución': '実行サマリー',
+  'Renombrar': '名前を変更', 'Renombrar reporte': 'レポート名を変更', 'Nombre del reporte': 'レポート名', 'Generar reporte': 'レポートを作成',
+  'Resultados filtrados': '絞り込み結果', 'Privacidad de las imágenes': '画像のプライバシー', 'Reporte listo': 'レポートの準備ができました',
+  'El archivo está disponible en la bandeja de reportes.': 'ファイルはレポート一覧から利用できます。', 'Descargar reporte': 'レポートをダウンロード',
+  'Caso de prueba': 'テストケース', 'La búsqueda no devolvió resultados.': '検索結果はありません。', 'Selecciona un proyecto': 'プロジェクトを選択',
+  'Selecciona un laboratorio': 'ラボを選択', 'Selecciona un proyecto y laboratorio válidos.': '有効なプロジェクトとラボを選択してください。',
+  'Revisa los filtros avanzados para acotar la búsqueda.': '詳細フィルターを確認して検索範囲を絞ってください。',
+  'Registro de pruebas de seguridad.': 'セキュリティテスト記録。', 'Registro de pruebas no funcionales.': '非機能テスト記録。',
+  'Revisa la actividad de los usuarios y los cambios en el espacio QA.': 'QAスペースのユーザー操作と変更を確認します。',
+  'Uso de la base de datos': 'データベース使用量', 'Actualizado al abrir auditoría · estimación de almacenamiento': '監査画面を開いたときに更新 · ストレージの推定値',
+  'Tabla con mayor tamaño': '最大サイズのテーブル', 'Más registros estimados': '推定レコード数が最多', 'Aún no hay actividad.': 'アクティビティはありません。',
+  'Todavía no hay pruebas registradas.': 'テストはまだ登録されていません。', 'Función de negocio': 'ビジネス機能',
+  'Template de correo': 'メールテンプレート', 'Canal': 'チャネル', 'URL del ticket en Jira': 'JiraチケットURL',
+  'URL del proyecto en Jira': 'JiraプロジェクトURL', 'Resultado esperado': '期待される結果', 'Pasos': '手順',
+  'Guardar caso': 'ケースを保存', 'Agregar caso': 'ケースを追加', 'Editar caso': 'ケースを編集', 'Nombre del caso': 'ケース名',
+  'Selecciona un laboratorio': 'ラボを選択', 'Selecciona entre 1 y 5 imágenes.': '画像を1〜5枚選択してください。',
+  'Guardar para revisión': '確認用に保存', 'Confirmar imágenes': '画像を確認', 'Elige un proyecto, un laboratorio y un caso para registrar la evidencia.': '証拠を登録するプロジェクト、ラボ、ケースを選択してください。',
+  'Escribe una expresión regular válida.': '有効な正規表現を入力してください。', 'Identificador de filtro inválido.': 'フィルター識別子が無効です。',
+  'No se pudo completar la solicitud.': 'リクエストを完了できませんでした。', 'Formato inválido': '形式が正しくありません。',
+  'Español': 'スペイン語', 'English': '英語', '日本語': '日本語', 'Loyalty members view': '会員一覧',
+  'transaction amount view': '取引金額表示', 'Member ID': '会員ID', 'Allure': 'Allure', 'Fallidos': '失敗',
+  'Arrastra sobre la imagen para marcar solo el valor del campo.': '画像上をドラッグして、項目の値だけを指定してください。',
+  'Para folios, fechas, horas y totales, el valor puede estar a la derecha o en la línea siguiente.': '伝票番号、日付、時刻、合計値は右側または次の行に表示される場合があります。',
+  'Escribe el patrón sin barras delimitadoras. Para extraer solo el valor, usa un grupo entre paréntesis o un grupo llamado «valor».': '区切りのスラッシュを付けずにパターンを入力してください。値だけを抽出するには、キャプチャグループまたは「valor」という名前のグループを使用します。',
+  'Escribe hasta cinco alternativas separadas por |, en orden de preferencia.': '優先順に「|」で区切って、最大5つの候補を入力してください。',
+  'Selecciona un valor del texto y elige su campo. Se guarda el texto que lo rodea para encontrar el valor en otros documentos.': 'テキスト内の値を選択して項目を指定します。周囲のテキストを保存し、他の書類でも値を検索できるようにします。',
+  'La imagen supera los 36 megapíxeles.': '画像が36メガピクセルを超えています。',
+  'Esta plantilla no tiene una imagen de referencia disponible.': 'このテンプレートには参照画像がありません。',
+  'Borde punteado para la etiqueta y continuo para el valor.': 'ラベルは点線、値は実線で囲まれます。',
+  'Arrastra sobre la imagen para cubrir una zona en Word. El original queda disponible dentro de la aplicación.': '画像上をドラッグしてWord内で隠す領域を指定します。元画像はアプリ内で引き続き利用できます。',
+  'Máximo 10 MB. Se guarda cifrado. Puedes guardar la evidencia sin subir imagen.': '最大10 MB。暗号化して保存します。画像なしで証拠を保存することもできます。',
+  'Usa el mismo proyecto, laboratorio, caso, variante y número de ejecución para asociar varias evidencias.': '複数の証拠を関連付けるには、同じプロジェクト、ラボ、ケース、バリエーション、実行番号を使用してください。',
+  'Evidencia guardada para revisión.': '証拠を確認用に保存しました。', 'Revisa o completa el texto reconocido antes de aplicar la plantilla.': 'テンプレートを適用する前に、認識されたテキストを確認または補完してください。',
+  'Revisa estos valores:': '次の値を確認してください：', 'Sin lectura en la plantilla:': 'テンプレートで読み取れません：',
+  'Revisa los valores sugeridos por la lectura general:': '全体読み取りで提案された値を確認してください：',
+  'Revisa los datos sugeridos antes de confirmar.': '確認する前に、提案されたデータを確認してください。',
+  'No se detectó texto legible. Ingresa los datos manualmente.': '読み取り可能なテキストが見つかりません。データを手動で入力してください。',
+  'La imagen sigue disponible.': '画像は引き続き利用できます。', 'La cámara no está disponible. Usa «Subir imagen» para continuar.': 'カメラを利用できません。「画像をアップロード」から続行してください。',
+  'Para la vista en vivo usa HTTPS. Puedes abrir la cámara del dispositivo o subir una imagen.': 'ライブ表示にはHTTPSが必要です。端末のカメラを起動するか、画像をアップロードできます。',
+  'Vuelve a marcar las zonas sensibles después de ajustar la imagen.': '画像を調整した後、機密領域を再度指定してください。',
+  'No se pudieron cargar las plantillas. Puedes usar la lectura general.': 'テンプレートを読み込めませんでした。全体読み取りを使用できます。',
+  'Selecciona una imagen de hasta 14 MB.': '14 MB以下の画像を選択してください。', 'La imagen supera los 14 MB.': '画像が14 MBを超えています。',
+  'Sube una imagen o un PDF/Word antes de guardar.': '保存する前に画像またはPDF/Wordをアップロードしてください。',
+  'Toma la foto o cierra la cámara antes de guardar.': '保存する前に撮影するか、カメラを閉じてください。', 'El adjunto no puede superar 10 MB.': '添付ファイルは10 MB以下にしてください。',
+  'Seleccionadas (': '選択済み (', 'Incluir solo imágenes con zonas ocultas': 'マスク済み領域のある画像のみ含める',
+  'Incluir imágenes revisadas': '確認済みの画像を含める', 'Omitir todas las imágenes': 'すべての画像を除外',
+  'Las zonas marcadas siempre se cubren. Usa imágenes revisadas para incluir también las que no requieren zonas ocultas.': '指定領域は常にマスクされます。マスクが不要な画像も含めるには、確認済み画像を選択してください。',
+  'Reporte QA': 'QAレポート', 'Word (.docx)': 'Word (.docx)', 'Excel (.xlsx)': 'Excel (.xlsx)',
+  'No se encontraron resultados.': '結果が見つかりません。', 'El reporte no se pudo generar': 'レポートを作成できませんでした',
+  'Reporte eliminado': 'レポートを削除しました', 'Nombre del reporte actualizado.': 'レポート名を更新しました。',
+  'Crea un laboratorio en Funcionales para generar un reporte por proyecto.': 'プロジェクト別レポートを作成するには、機能テストでラボを作成してください。',
+  'La evidencia no tiene imagen adjunta.': 'この証拠には画像が添付されていません。',
+  'El recuento de filas y el espacio por tabla son estimaciones del motor InnoDB; se actualizan como máximo cada minuto. El tamaño incluye datos e índices. Las imágenes se guardan en Evidencias e imágenes y los PDF/Word en Archivos adjuntos.': '行数とテーブル容量はInnoDBによる推定値で、最大1分ごとに更新されます。サイズにはデータとインデックスが含まれます。画像は「証拠と画像」に、PDF/Wordは「添付ファイル」に保存されます。'
+}
 const translationState = new WeakMap()
 const attributeTranslationState = new WeakMap()
 function translateText(node) {
@@ -248,8 +426,10 @@ function translateText(node) {
   const source = old && node.nodeValue === old.rendered ? old.source : node.nodeValue
   const trimmed = source.trim()
   if (!trimmed) return
-  let translated = user?.language === 'en' ? (english[trimmed] ?? trimmed) : trimmed
-  if (user?.language === 'en') {
+  const language = user?.language || 'es'
+  const dictionary = language === 'en' ? english : language === 'ja' ? japanese : undefined
+  let translated = dictionary ? (dictionary[trimmed] ?? trimmed) : trimmed
+  if (language === 'en') {
     let match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
     if (match) translated = `Page ${match[1]} of ${match[2]} · ${match[3]} records`
     match = trimmed.match(/^Ver (\d+)$/)
@@ -265,6 +445,25 @@ function translateText(node) {
     for (const [prefix, replacement] of [['Proyecto ', 'Project '], ['Laboratorio ', 'Lab '], ['Plantilla OCR · ', 'OCR template · '], ['Nueva plantilla OCR · ', 'New OCR template · '], ['Seleccionar ', 'Select ']]) {
       if (trimmed.startsWith(prefix)) { translated = replacement + trimmed.slice(prefix.length); break }
     }
+  } else if (language === 'ja') {
+    let match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
+    if (match) translated = `${match[2]}ページ中${match[1]}ページ · ${match[3]}件`
+    match = trimmed.match(/^Ver (\d+)$/)
+    if (match) translated = `${match[1]}件を表示`
+    match = trimmed.match(/^(\d+) evidencias?$/)
+    if (match) translated = `${match[1]}件の証拠`
+    match = trimmed.match(/^Exportar \((\d+)\)$/)
+    if (match) translated = `エクスポート (${match[1]})`
+    match = trimmed.match(/^Seleccionadas \((\d+)\)$/)
+    if (match) translated = `選択済み (${match[1]})`
+    match = trimmed.match(/^(\d+) imágenes seleccionadas$/)
+    if (match) translated = `${match[1]}枚の画像を選択中`
+    for (const [prefix, replacement] of [
+      ['Proyecto ', 'プロジェクト '], ['Laboratorio ', 'ラボ '], ['Plantilla OCR · ', 'OCRテンプレート · '],
+      ['Nueva plantilla OCR · ', '新しいOCRテンプレート · '], ['Seleccionar ', '選択：']
+    ]) {
+      if (trimmed.startsWith(prefix)) { translated = replacement + trimmed.slice(prefix.length); break }
+    }
   }
   const rendered = source.slice(0, source.length - source.trimStart().length) + translated
     + source.slice(source.trimEnd().length)
@@ -276,7 +475,8 @@ function translateAttribute(element, name) {
   const old = states.get(name)
   const currentValue = element.getAttribute(name)
   const source = old && currentValue === old.rendered ? old.source : currentValue
-  const rendered = user?.language === 'en' ? (english[source] ?? source) : source
+  const dictionary = user?.language === 'en' ? english : user?.language === 'ja' ? japanese : undefined
+  const rendered = dictionary ? (dictionary[source] ?? source) : source
   states.set(name, { source, rendered })
   attributeTranslationState.set(element, states)
   if (currentValue !== rendered) element.setAttribute(name, rendered)
@@ -292,7 +492,8 @@ function translateTree(root) {
 }
 function applyLanguage(root = document.querySelector('#workspace')) {
   document.documentElement.lang = user?.language || 'es'
-  document.title = user?.language === 'en' ? 'EviTest · Test Management' : 'EviTest · Gestión de pruebas'
+  document.title = user?.language === 'en' ? 'EviTest · Test Management'
+    : user?.language === 'ja' ? 'EviTest · テスト管理' : 'EviTest · Gestión de pruebas'
   translateTree(root)
 }
 const languageObserver = new MutationObserver(records => {
@@ -381,7 +582,7 @@ const data = form => Object.fromEntries(new FormData(form))
 const query = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value != null && value !== ''))
 const reportLink = id => '/api/reports/' + id + '/file'
 const imageLink = (id, version) => '/api/evidences/' + id + '/image/' + version
-const locale = () => user?.language === 'en' ? 'en-CA' : 'es-CL'
+const locale = () => user?.language === 'en' ? 'en-CA' : user?.language === 'ja' ? 'ja-JP' : 'es-CL'
 const stamp = value => value ? new Date(value.replace(' ', 'T') + 'Z').toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }) : '—'
 const dateStamp = value => value ? new Date(value.replace(' ', 'T') + 'Z').toLocaleDateString(locale()) : '—'
 const localDateValue = value => {
@@ -390,9 +591,9 @@ const localDateValue = value => {
 }
 const byteSize = value => {
   const bytes = Number(value) || 0
-  if (bytes >= 1024 ** 3) return (bytes / 1024 ** 3).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' GB'
-  if (bytes >= 1024 ** 2) return (bytes / 1024 ** 2).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' MB'
-  return (bytes / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' KB'
+  if (bytes >= 1024 ** 3) return (bytes / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' GB'
+  if (bytes >= 1024 ** 2) return (bytes / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' MB'
+  return (bytes / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' KB'
 }
 
 function toast(message, error = false) {
@@ -984,7 +1185,9 @@ function renderLab(lab) {
       const result = await api(path + '/cases/' + item.id + '/jira', { method: 'POST', data: {} })
       toast(result.issueKey ? (user?.language === 'en'
         ? 'Jira task ' + result.issueKey + ' was created and linked to this case.'
-        : 'Jira creó la tarea ' + result.issueKey + ' y quedó vinculada al caso.') : 'Tarea enviada a Jira.')
+        : user?.language === 'ja' ? 'Jiraタスク ' + result.issueKey + ' を作成し、このケースに関連付けました。'
+          : 'Jira creó la tarea ' + result.issueKey + ' y quedó vinculada al caso.')
+        : user?.language === 'ja' ? 'タスクをJiraに送信しました。' : 'Tarea enviada a Jira.')
     } catch (error) { toast(error.message, true) }
     await load('functional', { preserveScroll: true })
   }
@@ -1314,13 +1517,18 @@ function renameReport(item) {
 }
 
 function confirmDelete(path, title, { message = 'Esta acción es permanente.', onDeleted, confirmationText } = {}) {
+  const expectedText = confirmationText && (user?.language === 'en' ? 'DELETE' : user?.language === 'ja' ? '削除' : confirmationText)
+  const confirmationLabel = user?.language === 'en' ? 'Type DELETE to confirm'
+    : user?.language === 'ja' ? '確認するには「削除」と入力してください' : 'Escribe ELIMINAR para confirmar'
   openDialog(title, '<div class="stack"><p>' + escape(message) + '</p>'
-    + (confirmationText ? '<label>Escribe ' + escape(confirmationText) + ' para confirmar<input id="delete-confirmation" autocomplete="off" spellcheck="false"></label>' : '')
+    + (expectedText ? '<label>' + escape(confirmationLabel) + '<input id="delete-confirmation" autocomplete="off" spellcheck="false"></label>' : '')
     + '<div class="actions"><button id="cancel-delete">Cancelar</button><button class="danger" id="confirm-delete"'
-    + (confirmationText ? ' disabled' : '') + '>Eliminar</button></div></div>', true)
+    + (expectedText ? ' disabled' : '') + '>Eliminar</button></div></div>', true)
   $('#cancel-delete').onclick = closeDialog
-  if (confirmationText) $('#delete-confirmation').oninput = event => {
-    $('#confirm-delete').disabled = event.target.value.trim().toLocaleUpperCase('es-CL') !== confirmationText
+  if (expectedText) $('#delete-confirmation').oninput = event => {
+    const normalized = user?.language === 'en' ? event.target.value.trim().toUpperCase()
+      : user?.language === 'ja' ? event.target.value.trim() : event.target.value.trim().toLocaleUpperCase('es-CL')
+    $('#confirm-delete').disabled = normalized !== expectedText
   }
   $('#confirm-delete').onclick = act(async () => {
     await api(path, { method: 'DELETE' })
@@ -1351,7 +1559,7 @@ function renderAudit({ items, total, page, pageSize, metrics = { totalBytes: 0, 
   const byRows = [...tables].sort((a, b) => b.rowCount - a.rowCount)
   const tableNames = { qa_evidence: 'Evidencias e imágenes', qa_evidence_attachments: 'Archivos adjuntos' }
   const tableRows = bySize.map(item => '<tr><td>' + escape(tableNames[item.name] || item.name) + '</td><td>'
-    + Number(item.rowCount || 0).toLocaleString('es-CL') + '</td><td>' + byteSize(item.dataBytes) + '</td><td>'
+    + Number(item.rowCount || 0).toLocaleString(locale()) + '</td><td>' + byteSize(item.dataBytes) + '</td><td>'
     + byteSize(item.indexBytes) + '</td><td><strong>' + byteSize(item.totalBytes) + '</strong></td></tr>')
   const largest = bySize[0]
   const mostRows = byRows[0]
@@ -1398,7 +1606,7 @@ function connectRuntimeLogStream() {
     const line = JSON.parse(event.data)
     const target = $('#runtime-log-output')
     if (!target) return
-    target.textContent += '[' + new Date(line.time).toLocaleTimeString('es-CL') + '] [' + line.level.toUpperCase() + '] ' + line.message + '\n'
+    target.textContent += '[' + new Date(line.time).toLocaleTimeString(locale()) + '] [' + line.level.toUpperCase() + '] ' + line.message + '\n'
     const lines = target.textContent.split('\n')
     if (lines.length > 501) target.textContent = lines.slice(-501).join('\n')
     target.scrollTop = target.scrollHeight
@@ -1468,7 +1676,7 @@ function renderAccount(account) {
     + '<section class="panel"><h2>Perfil</h2><p><strong>Correo:</strong> ' + escape(account.email)
     + '</p><p><strong>Rol:</strong> ' + escape(roles[account.role]) + '</p></section>'
     + '<form id="preferences-form" class="panel stack"><h2>Preferencias</h2>'
-    + control('language', account.language || 'es', { es: 'Español', en: 'English' }, { label: 'Idioma de la aplicación' })
+    + control('language', account.language || 'es', { es: 'Español', en: 'English', ja: '日本語' }, { label: 'Idioma de la aplicación' })
     + '<div class="actions"><button type="submit" class="primary">Guardar preferencias</button></div>'
     + '<p class="error-text" id="preferences-error" role="alert"></p></form>' + passwordForm
   bind($('#preferences-form'), async formEvent => {
