@@ -26,6 +26,7 @@ EviTest gestiona pruebas QA, evidencias y ejecuciones POS. Una persona puede cap
 - El resultado de una ejecución puede diferir del estado de revisión de una evidencia. Mantén ambos conceptos separados.
 - En el Dashboard, el proyecto abarca todos sus laboratorios; al elegir laboratorio se acota a ese ID. Las tarjetas de resumen sirven como navegación a detalle cuando no hay filtros; con filtros aplicados son indicadores.
 - Los filtros de fechas del Dashboard aplican a evidencias. Los pendientes de resultado son casos de matriz con cero evidencias.
+- En el Dashboard, los administradores ven análisis por Función de negocio: casos fallidos, aprobados y pendientes, además de tasa de fallos por casos ejecutados. Estos conteos siguen el estado actual de matriz; los filtros de proyecto y laboratorio se aplican, pero el rango de fechas de evidencia no cambia esos estados. Cada caso de matriz cuenta una vez.
 - El flujo de Evidencias general permite seleccionar el contexto. Desde el detalle de una matriz, la nueva evidencia hereda proyecto, laboratorio y caso.
 
 ## Flujos principales

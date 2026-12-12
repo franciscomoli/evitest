@@ -319,7 +319,7 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   assert.ok(dashboardLab)
   await click('#dashboard-filters [name=labId] option[value="' + dashboardLab + '"]')
   await click('#dashboard-filters button.primary')
-  await until(() => evaluate(`const rows = [...document.querySelectorAll('main tbody tr')];
+  await until(() => evaluate(`const rows = [...document.querySelectorAll('#dashboard-detail tbody tr')];
     return rows.length === 1 && rows[0].textContent.includes('Laboratorio renombrado');`),
   'El Dashboard no mostró únicamente las ejecuciones del laboratorio filtrado')
   await click('[data-view=functional]')

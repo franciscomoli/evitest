@@ -18,6 +18,16 @@ const fields = {
   testUser: 'Usuario de prueba', observations: 'Observaciones', memberid: 'Member ID'
 }
 const english = {
+  'Calidad por función de negocio': 'Quality by business function',
+  'Estado actual de casos por función. Los filtros de proyecto y laboratorio aplican; las fechas no alteran la matriz.':
+    'Current case status by function. Project and lab filters apply; dates do not change matrix status.',
+  'Fallidos por función de negocio': 'Failed cases by business function',
+  'Tasa de fallos y casos ejecutados': 'Failure rate and executed cases',
+  'Detalle por función de negocio': 'Business function details', 'Función de negocio': 'Business function',
+  'Aprobados': 'Passed', 'Tasa de fallos': 'Failure rate', 'Sin función de negocio': 'No business function',
+  'No hay casos funcionales para estos filtros.': 'No functional cases match these filters.',
+  'Ver casos de esta función': 'View cases for this function', 'Casos de la función:': 'Cases for function:',
+  'Abrir matriz': 'Open matrix', 'Matriz': 'Matrix',
   'GESTIÓN DE PRUEBAS': 'Test Management',
   'Dashboard': 'Dashboard', 'Evidencias': 'Evidence', 'Pruebas funcionales': 'Functional tests',
   'No Funcionales': 'Non-functional', 'Limpiar filtros': 'Clear filters',
@@ -243,6 +253,16 @@ const english = {
   'Sin variante': 'No variant', 'No se encontraron resultados.': 'No results found.'
 }
 const japanese = {
+  'Calidad por función de negocio': '業務機能別の品質',
+  'Estado actual de casos por función. Los filtros de proyecto y laboratorio aplican; las fechas no alteran la matriz.':
+    '業務機能ごとの現在のケース状態です。プロジェクトとラボのフィルターが適用されます。日付はマトリックスの状態に影響しません。',
+  'Fallidos por función de negocio': '業務機能別の失敗ケース',
+  'Tasa de fallos y casos ejecutados': '失敗率と実行済みケース数',
+  'Detalle por función de negocio': '業務機能別の詳細', 'Función de negocio': '業務機能',
+  'Aprobados': '合格', 'Tasa de fallos': '失敗率', 'Sin función de negocio': '業務機能なし',
+  'No hay casos funcionales para estos filtros.': '条件に一致する機能テストケースはありません。',
+  'Ver casos de esta función': 'この機能のケースを表示', 'Casos de la función:': '業務機能のケース：',
+  'Abrir matriz': 'マトリックスを開く', 'Matriz': 'マトリックス',
   'GESTIÓN DE PRUEBAS': 'テスト管理',
   'Dashboard': 'ダッシュボード', 'Evidencias': '証拠', 'Pruebas funcionales': '機能テスト',
   'No Funcionales': '非機能テスト', 'Limpiar filtros': 'フィルターをクリア', 'Seguridad': 'セキュリティ',
@@ -430,7 +450,9 @@ function translateText(node) {
   const dictionary = language === 'en' ? english : language === 'ja' ? japanese : undefined
   let translated = dictionary ? (dictionary[trimmed] ?? trimmed) : trimmed
   if (language === 'en') {
-    let match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
+    let match = trimmed.match(/^Casos de la función: (.+)$/)
+    if (match) translated = 'Cases for function: ' + match[1]
+    match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
     if (match) translated = `Page ${match[1]} of ${match[2]} · ${match[3]} records`
     match = trimmed.match(/^Ver (\d+)$/)
     if (match) translated = `View ${match[1]}`
@@ -446,7 +468,9 @@ function translateText(node) {
       if (trimmed.startsWith(prefix)) { translated = replacement + trimmed.slice(prefix.length); break }
     }
   } else if (language === 'ja') {
-    let match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
+    let match = trimmed.match(/^Casos de la función: (.+)$/)
+    if (match) translated = '業務機能のケース：' + match[1]
+    match = trimmed.match(/^Página (\d+) de (\d+) · (\d+) registros$/)
     if (match) translated = `${match[2]}ページ中${match[1]}ページ · ${match[3]}件`
     match = trimmed.match(/^Ver (\d+)$/)
     if (match) translated = `${match[1]}件を表示`
@@ -537,6 +561,7 @@ let reportFilters = {}
 let dashboardFilters = {}
 let dashboardPage = 1
 let dashboardMetric = ''
+let dashboardBusinessFunction = ''
 const listPages = { nonFunctional: 1, security: 1, reports: 1, audit: 1, users: 1 }
 let activeLab = ''
 let functionalSearch = ''
@@ -746,7 +771,8 @@ async function load(view = current, options = {}) {
   const previousScrollY = options.preserveScroll ? window.scrollY : 0
   if (current === 'audit' && view !== 'audit') await stopRuntimeLogging()
   const route = {
-    dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage, metric: dashboardMetric }),
+    dashboard: '/dashboard?' + query({ ...dashboardFilters, page: dashboardPage, metric: dashboardMetric,
+      businessFunction: dashboardBusinessFunction }),
     functional: '/functional-labs' + (activeLab ? '/' + activeLab : ''),
     nonFunctional: '/test-records/non-functional?' + query({ page: listPages.nonFunctional }),
     security: '/test-records/security?' + query({ page: listPages.security }),
@@ -928,7 +954,64 @@ function showExecution({ project, cycle, caseId, variant, execution, executionId
   return load('evidences')
 }
 
-function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases, total, detailTotal = total, inReview, resultCounts, page: shownPage, items, metric = '' }) {
+function businessFunctionAnalytics(rows = []) {
+  if (!rows.length) return '<section class="panel business-function-analytics"><h2>Calidad por función de negocio</h2>'
+    + '<p class="empty">No hay casos funcionales para estos filtros.</p></section>'
+  const number = value => Number(value || 0).toLocaleString(locale())
+  const maxCases = Math.max(1, ...rows.map(row => row.totalCases))
+  const values = rows.map(row => ({ ...row,
+    executedCases: row.failedCases + row.approvedCases,
+    failureRate: row.failedCases + row.approvedCases
+      ? row.failedCases / (row.failedCases + row.approvedCases) * 100 : 0
+  }))
+  const filterButton = (row, classes, contents) => '<button type="button" class="' + classes
+    + '" data-business-function="' + escape(row.businessFunction) + '" title="Ver casos de esta función">' + contents + '</button>'
+  const stackedRows = values.map(row => {
+    let x = 0
+    const rect = (className, count) => {
+      const width = count / maxCases * 100
+      const output = '<rect class="' + className + '" x="' + x.toFixed(3) + '" y="1" width="' + width.toFixed(3) + '" height="10" rx="2"></rect>'
+      x += width
+      return output
+    }
+    const label = row.businessFunction + ': ' + row.failedCases + ' fallidos, ' + row.approvedCases
+      + ' aprobados, ' + row.pendingCases + ' pendientes'
+    return filterButton(row, 'business-function-row', '<span class="business-function-name">' + escape(row.businessFunction)
+      + '</span><svg class="business-function-bars" viewBox="0 0 100 12" role="img" aria-label="' + escape(label) + '">'
+      + rect('business-bar-failed', row.failedCases) + rect('business-bar-approved', row.approvedCases)
+      + rect('business-bar-pending', row.pendingCases) + '</svg><strong>' + number(row.failedCases) + ' / '
+      + number(row.totalCases) + '</strong>')
+  }).join('')
+  const rateRows = [...values].sort((a, b) => (b.executedCases > 0) - (a.executedCases > 0)
+    || b.failureRate - a.failureRate || b.executedCases - a.executedCases || a.businessFunction.localeCompare(b.businessFunction))
+    .map(row => filterButton(row, 'business-function-row business-rate-row', '<span class="business-function-name">'
+      + escape(row.businessFunction) + '</span><svg class="business-rate-bars" viewBox="0 0 100 12" role="img" aria-label="'
+      + escape(row.executedCases ? Math.round(row.failureRate) + '% de ' + row.executedCases + ' casos ejecutados' : 'Sin casos ejecutados')
+      + '"><rect class="business-rate-track" x="0" y="1" width="100" height="10" rx="2"></rect><rect class="business-rate-fill" x="0" y="1" width="'
+      + row.failureRate.toFixed(3) + '" height="10" rx="2"></rect></svg><strong>'
+      + (row.executedCases ? Math.round(row.failureRate) + '%' : '—') + '</strong><small>'
+      + number(row.failedCases) + ' / ' + number(row.executedCases) + '</small>'))
+    .join('')
+  const tableRows = values.map(row => '<tr><td>' + filterButton(row, 'business-function-table-link', escape(row.businessFunction))
+    + '</td><td>' + number(row.failedCases) + '</td><td>' + number(row.executedCases) + '</td><td>'
+    + (row.executedCases ? Math.round(row.failureRate) + '%' : '—') + '</td><td>' + number(row.pendingCases)
+    + '</td><td>' + number(row.approvedCases) + '</td></tr>')
+  return '<section class="panel business-function-analytics"><div class="section-heading"><h2>Calidad por función de negocio</h2></div>'
+    + '<p class="helper">Estado actual de casos por función. Los filtros de proyecto y laboratorio aplican; las fechas no alteran la matriz.</p>'
+    + '<div class="business-function-charts"><section class="business-function-chart"><h3>Fallidos por función de negocio</h3>'
+    + '<div class="business-function-legend"><span><i class="business-legend-failed"></i>Fallidos</span>'
+    + '<span><i class="business-legend-approved"></i>Aprobados</span><span><i class="business-legend-pending"></i>Pendientes</span></div>'
+    + '<div class="business-function-list">' + stackedRows + '</div></section>'
+    + '<section class="business-function-chart"><h3>Tasa de fallos y casos ejecutados</h3>'
+    + '<p class="helper">Tasa = fallidos / casos ejecutados. Los pendientes no forman parte del denominador.</p>'
+    + '<div class="business-function-list">' + rateRows + '</div></section></div>'
+    + '<h3 class="business-function-table-title">Detalle por función de negocio</h3>'
+    + table(['Función de negocio', 'Fallidos', 'Casos ejecutados', 'Tasa de fallos', 'Pendientes', 'Aprobados'], tableRows,
+      'No hay casos funcionales para estos filtros.') + '</section>'
+}
+
+function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases, total, detailTotal = total, inReview,
+  resultCounts, page: shownPage, items, metric = '', businessFunctions, businessFunction = '' }) {
   dashboardPage = shownPage
   const stats = [['totalCases', 'Casos totales', totalCases], ['plannedCases', 'Casos en matrices', plannedCases],
     ['cases', 'Casos con evidencia', cases], ['executions', 'Ejecuciones', total], ['inReview', 'En revisión', inReview],
@@ -939,7 +1022,9 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases
   const rows = items.map((item, i) => caseMode
     ? '<tr><td data-label="Caso">' + escape(item.caseId) + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
       + '<td data-label="Nombre">' + escape(item.name || '—') + '</td><td data-label="Proyecto / Laboratorio">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
-      + '<td data-label="Estado">' + (item.outcome === 'Mixto' ? '—' : pill(item.outcome)) + '</td></tr>'
+      + '<td data-label="Estado">' + (item.outcome === 'Mixto' ? '—' : pill(item.outcome)) + '</td>'
+      + (businessFunction ? '<td data-label="Matriz"><button type="button" class="link" data-open-business-lab="'
+        + escape(item.labId) + '">Abrir matriz</button></td>' : '') + '</tr>'
     : '<tr><td class="cell-nowrap" data-label="Caso"><button class="link" data-execution="' + i + '">'
     + escape(item.caseId) + '</button>' + (item.variant ? '<small>' + escape(item.variant) + '</small>' : '') + '</td>'
     + '<td data-label="Nombre">' + escape(item.name || '—') + '</td><td data-label="Proyecto">' + escape(item.project) + '<small>' + escape(item.cycle) + '</small></td>'
@@ -962,9 +1047,12 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases
     + '<dl class="dashboard-stats dashboard-summary">' + stats.map(([key, label, value]) => '<div class="panel' + (metric === key ? ' selected' : '') + '"><dt>'
       + '<button class="matrix-stat-button dashboard-metric-button" data-metric="' + key + '"' + (canDrilldown ? '' : ' disabled') + '><span>' + label + '</span><strong>' + value + '</strong></button>'
       + '</dt></div>').join('') + '</dl>'
-    + '<section class="panel"><div class="section-heading"><h2>' + (metric ? stats.find(item => item[0] === metric)?.[1] || 'Detalle' : 'Ejecuciones') + '</h2>'
+    + (admin() ? businessFunctionAnalytics(businessFunctions || []) : '')
+    + '<section id="dashboard-detail" class="panel"><div class="section-heading"><h2>' + (businessFunction ? 'Casos de la función: ' + escape(businessFunction)
+      : metric ? stats.find(item => item[0] === metric)?.[1] || 'Detalle' : 'Ejecuciones') + '</h2>'
     + (metric ? '<button type="button" id="dashboard-clear-metric">Volver a ejecuciones</button>' : '') + '</div>'
-    + table(caseMode ? ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Estado'] : ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión'], rows, 'No hay registros para estos filtros.')
+    + table(caseMode ? ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Estado', ...(businessFunction ? ['Matriz'] : [])]
+      : ['Caso', 'Nombre', 'Proyecto / Laboratorio', 'Ejecución', 'Fecha', 'Resultado', 'Revisión'], rows, 'No hay registros para estos filtros.')
     + (pages > 1 ? '<div class="actions pagination"><button id="dashboard-prev"' + (shownPage === 1 ? ' disabled' : '')
       + '>Anterior</button><span>Página ' + shownPage + ' de ' + pages + ' · ' + detailTotal + ' registros</span><button id="dashboard-next"'
       + (shownPage >= pages ? ' disabled' : '') + '>Siguiente</button></div>' : '') + '</section>'
@@ -972,10 +1060,26 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases
   for (const button of $$('[data-metric]')) button.onclick = () => {
     if (button.disabled) return
     dashboardMetric = button.dataset.metric
+    dashboardBusinessFunction = ''
     dashboardPage = 1
     load()
   }
-  if ($('#dashboard-clear-metric')) $('#dashboard-clear-metric').onclick = () => { dashboardMetric = ''; dashboardPage = 1; load() }
+  if ($('#dashboard-clear-metric')) $('#dashboard-clear-metric').onclick = () => {
+    dashboardMetric = ''
+    dashboardBusinessFunction = ''
+    dashboardPage = 1
+    load()
+  }
+  for (const button of $$('[data-business-function]')) button.onclick = () => {
+    dashboardBusinessFunction = button.dataset.businessFunction
+    dashboardMetric = 'plannedCases'
+    dashboardPage = 1
+    load()
+  }
+  for (const button of $$('[data-open-business-lab]')) button.onclick = () => {
+    activeLab = button.dataset.openBusinessLab
+    load('functional')
+  }
   const updateLabs = selected => {
     const projectId = form.elements.projectId.value
     const matches = projectId ? labs.filter(lab => lab.projectId === projectId) : labs
@@ -991,10 +1095,17 @@ function renderDashboard({ projectOptions, labs, totalCases, plannedCases, cases
     if (values.from && values.to && values.from > values.to) throw new Error('Revisa el rango de fechas.')
     dashboardFilters = values
     dashboardMetric = ''
+    dashboardBusinessFunction = ''
     dashboardPage = 1
     return load()
   })
-  $('#dashboard-reset').onclick = () => { dashboardFilters = {}; dashboardMetric = ''; dashboardPage = 1; load() }
+  $('#dashboard-reset').onclick = () => {
+    dashboardFilters = {}
+    dashboardMetric = ''
+    dashboardBusinessFunction = ''
+    dashboardPage = 1
+    load()
+  }
   if (pages > 1) {
     $('#dashboard-prev').onclick = () => { dashboardPage--; load() }
     $('#dashboard-next').onclick = () => { dashboardPage++; load() }

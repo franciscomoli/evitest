@@ -861,6 +861,13 @@ app.post('/api/mobile/ocr-preview', imageOCRThrottle, ocrUpload, async (req, res
 
 app.get('/api/dashboard', async (req, res) => {
   const { project, projectId, labId, from, to, metric = '' } = req.query
+  const requestedBusinessFunction = req.query.businessFunction
+  if (requestedBusinessFunction !== undefined
+    && (typeof requestedBusinessFunction !== 'string' || requestedBusinessFunction.length > 160)) {
+    fail(400, 'Función de negocio inválida.')
+  }
+  const businessFunction = requestedBusinessFunction?.trim() || ''
+  if (businessFunction && req.user.role !== 'admin') fail(403, 'Solo un administrador puede consultar este análisis.')
   if ((from && !dateOK(from)) || (to && !dateOK(to)) || (from && to && from > to)) {
     fail(400, 'Revisa el rango de fechas.')
   }
@@ -897,6 +904,22 @@ app.get('/api/dashboard', async (req, res) => {
         WHERE x.matrix_case_id=c.id) THEN 1 END) AS pendingCases
     FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
     ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}`, matrixParams)
+  const businessFunctions = req.user.role === 'admin'
+    ? (await pool.execute(`${matrixCaseResults()}
+      SELECT COALESCE(NULLIF(TRIM(c.business_function),''),'Sin función de negocio') AS businessFunction,
+        COUNT(*) AS totalCases,
+        SUM(r.outcome='Fallido') AS failedCases,
+        SUM(r.outcome='Aprobado') AS approvedCases,
+        SUM(r.outcome='Pendiente') AS pendingCases
+      FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
+      JOIN qa_functional_labs l ON l.id=r.lab_id
+      ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}
+      GROUP BY COALESCE(NULLIF(TRIM(c.business_function),''),'Sin función de negocio')
+      ORDER BY failedCases DESC,totalCases DESC,businessFunction`, matrixParams))[0].map(row => ({
+      ...row, totalCases: Number(row.totalCases), failedCases: Number(row.failedCases),
+      approvedCases: Number(row.approvedCases), pendingCases: Number(row.pendingCases)
+    }))
+    : undefined
   const grouped = `SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,MAX(c.name) AS name,
       e.execution_code AS execution,e.execution_id AS executionId,
       x.project_id AS projectId,x.lab_id AS labId,x.matrix_case_id AS matrixCaseId,
@@ -954,11 +977,16 @@ app.get('/api/dashboard', async (req, res) => {
   if (caseMetricKeys.includes(metric)) {
     const predicates = [...matrixScope]
     const values = [...matrixParams]
+    if (businessFunction === 'Sin función de negocio') predicates.push("(c.business_function IS NULL OR TRIM(c.business_function)='')")
+    else if (businessFunction) {
+      predicates.push('c.business_function=?')
+      values.push(businessFunction)
+    }
     if (metric === 'cases') predicates.push('r.evidenceCount>0')
     if (metric === 'pendingCases') predicates.push('r.evidenceCount=0')
     const where = predicates.length ? 'WHERE ' + predicates.join(' AND ') : ''
     const queryCases = offset => pool.execute(`${matrixCaseResults()}
-      SELECT c.case_id AS caseId,c.variant,c.name,l.project,l.cycle,r.evidenceCount,r.outcome,
+      SELECT c.lab_id AS labId,c.case_id AS caseId,c.variant,c.name,l.project,l.cycle,r.evidenceCount,r.outcome,
         COUNT(*) OVER() AS total
       FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
       JOIN qa_functional_labs l ON l.id=c.lab_id ${where}
@@ -967,7 +995,8 @@ app.get('/api/dashboard', async (req, res) => {
     let [items] = await queryCases((casePage - 1) * pageSize)
     if (!items.length && casePage > 1) {
       const [[countRow]] = await pool.execute(`${matrixCaseResults()}
-        SELECT COUNT(*) AS total FROM case_results r JOIN qa_functional_labs l ON l.id=r.lab_id ${where}`, values)
+        SELECT COUNT(*) AS total FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
+        JOIN qa_functional_labs l ON l.id=r.lab_id ${where}`, values)
       casePage = Math.max(1, Math.ceil(Number(countRow.total) / pageSize))
       ;[items] = await queryCases((casePage - 1) * pageSize)
     }
@@ -975,6 +1004,7 @@ app.get('/api/dashboard', async (req, res) => {
       totalCases: Number(matrix.total) + Number(caseMetrics.standaloneCases), plannedCases: Number(matrix.total),
       evidenceCount, cases: Number(caseMetrics.casesWithEvidence), total: Number(summary.total || 0), detailTotal: Number(items[0]?.total || 0),
       inReview: Number(summary.totalInReview || 0), resultCounts, page: casePage, metric,
+      ...(businessFunctions ? { businessFunctions } : {}), businessFunction,
       items: items.map(({ total: _total, ...item }) => ({ ...item, evidenceCount: Number(item.evidenceCount) })) })
     return
   }
@@ -982,6 +1012,7 @@ app.get('/api/dashboard', async (req, res) => {
     totalCases: Number(matrix.total) + Number(caseMetrics.standaloneCases),
     plannedCases: Number(matrix.total), evidenceCount,
     cases: Number(caseMetrics.casesWithEvidence), total: Number(summary.total || 0), inReview: Number(summary.totalInReview || 0), resultCounts,
+    ...(businessFunctions ? { businessFunctions } : {}), businessFunction,
     page, metric, detailTotal: Number(rows[0]?.total || 0), items: rows.map(({ total: _total, totalEvidenceCount: _evidenceCount, totalInReview: _inReview,
       approved: _approved, failed: _failed, pending: _pending, blocked: _blocked, mixed: _mixed, ...row }) => ({
       ...row, evidenceCount: Number(row.evidenceCount), inReview: Boolean(row.inReview),

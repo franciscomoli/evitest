@@ -28,6 +28,7 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 - Proyecto seleccionado agrega todos sus laboratorios; laboratorio seleccionado restringe a ese laboratorio.
 - Los casos pendientes de resultado son aquellos sin evidencias.
 - Los indicadores del Dashboard hacen drill-down sin filtros; con filtros activos solo muestran métricas.
+- El análisis de calidad por Función de negocio está disponible solo para Administradores. Agrupa casos de matriz una sola vez por función y usa el estado actual de matriz (Fallido si alguna evidencia falla; Aprobado si todas están aprobadas y confirmadas; Pendiente en los demás casos). La tasa de fallos es fallidos / (fallidos + aprobados); pendientes quedan fuera del denominador. Los filtros de proyecto y laboratorio aplican; las fechas, que filtran evidencias, no modifican el estado actual de la matriz.
 - Reporte por proyecto/laboratorio resume ejecución y matriz por estado. Exportación desde Evidencias conserva el detalle de evidencias.
 
 ## Presencia online e idioma
