@@ -55,10 +55,11 @@ const english = {
   'Ejecución': 'Execution', 'Fecha': 'Date', 'Resultado': 'Result', 'Revisión': 'Review', 'Confirmada': 'Confirmed',
   'No hay registros para estos filtros.': 'No records match these filters.', 'Anterior': 'Previous', 'Siguiente': 'Next',
   'Volver a ejecuciones': 'Back to executions', 'Detalle': 'Details', 'Pendiente': 'Pending', 'Aprobado': 'Passed',
-  'Fallido': 'Failed', 'Bloqueado': 'Blocked', 'Activo': 'Active', 'Inactiva': 'Inactive', 'Activa': 'Active',
+  'Fallido': 'Failed', 'Bloqueado': 'Blocked', 'Bloqueados': 'Blocked', 'Activo': 'Active', 'Inactiva': 'Inactive', 'Activa': 'Active',
   'Activa': 'Active', 'Deshabilitada': 'Disabled', 'Sí': 'Yes', 'No': 'No', 'Guardar': 'Save', 'Cancelar': 'Cancel',
   'Eliminar': 'Delete', 'Editar': 'Edit', 'Buscar': 'Search', 'Ver': 'View', 'Abrir': 'Open', 'Crear': 'Create',
   'Nuevo': 'New', 'Acciones': 'Actions', 'Correo': 'Email', 'Cuenta': 'Account', 'Administrar': 'Manage',
+  'Ver evidencias': 'View evidence',
   'Gestiona los accesos y permisos del espacio QA.': 'Manage access and permissions for the QA workspace.',
   'Nuevo usuario': 'New user', 'No hay usuarios.': 'No users.', 'Usuario guardado.': 'User saved.',
   'Teams': 'Teams', 'Crea equipos y administra a sus integrantes desde cada usuario.': 'Create teams and manage their members from each user.',
@@ -79,7 +80,7 @@ const english = {
   'Creado': 'Created', 'Casos': 'Cases', 'Avance': 'Progress', 'Allure': 'Allure', 'Pasados': 'Passed',
   'Fallidos': 'Failed', 'Pendientes': 'Pending', 'Casos ejecutados': 'Executed cases',
   'Origen': 'Source', 'App iOS': 'iOS app', 'Histórico': 'Historical', 'Matriz de prueba': 'Test matrix',
-  'Enviar a Jira': 'Send to Jira', 'Enviando…': 'Sending…', 'Enviado a Jira': 'Sent to Jira',
+  'Enviar a Jira': 'Send to Jira', 'Actualizar Jira': 'Update Jira', 'Enviando…': 'Sending…', 'Enviado a Jira': 'Sent to Jira',
   'Reintentar envío': 'Retry sending', 'Ver tarea Jira': 'Open Jira task',
   'Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.':
     'Paste the Jira project or board URL. EviTest reads the project key from the URL; you can use the same project for multiple labs.',
@@ -162,6 +163,10 @@ const english = {
   'Nueva evidencia': 'New evidence', 'Revisar evidencia': 'Review evidence', 'Toma una foto o selecciona un archivo.': 'Take a photo or choose a file.',
   'Esta evidencia no tiene imagen adjunta.': 'This evidence has no attached image.', 'Usar cámara': 'Use camera', 'Tomar foto': 'Take photo',
   'Cerrar cámara': 'Close camera', 'Subir imagen': 'Upload image', 'Editar desde el original': 'Edit from original',
+  'Subir fotos': 'Upload photos', 'Máximo de fotos alcanzado': 'Photo limit reached', 'Quitar': 'Remove',
+  'Haz clic aquí y pega una captura con Ctrl+V o Cmd+V. Puedes agregar hasta 5 fotos a esta evidencia.': 'Click here and paste a screenshot with Ctrl+V or Cmd+V. You can add up to 5 photos to this evidence.',
+  'Cada foto adicional puede tener hasta 8 MB.': 'Each additional photo can be up to 8 MB.',
+  'Una evidencia puede tener hasta 5 imágenes en total.': 'An evidence record can contain up to 5 images in total.',
   'Marcar zona sensible': 'Mark sensitive area', 'Deshacer zona': 'Undo area', 'Terminar marcado': 'Finish marking',
   'Arrastra sobre la imagen para cubrir una zona en Word. El original queda disponible dentro de la aplicación.': 'Drag over the image to cover an area in Word. The original remains available in the application.',
   'Leer texto con OCR': 'Read text with OCR', 'Plantilla OCR': 'OCR template', 'Selecciona una plantilla': 'Select a template',
@@ -227,7 +232,9 @@ const english = {
   'Función de negocio': 'Business function', 'Template de correo': 'Email template', 'Canal': 'Channel',
   'URL del ticket en Jira': 'Jira ticket URL', 'URL del proyecto en Jira': 'Jira project URL',
   'Resultado esperado': 'Expected result', 'Pasos': 'Steps', 'Guardar caso': 'Save case', 'Agregar caso': 'Add case',
-  'Editar caso': 'Edit case', 'Nombre del caso': 'Case name', 'Nombre del laboratorio': 'Lab name',
+  'Editar caso': 'Edit case',
+  'El ID de caso identifica las evidencias vinculadas y no se puede cambiar mientras tenga evidencias.': 'The case ID identifies linked evidence and cannot be changed while evidence is linked.',
+  'Nombre del caso': 'Case name', 'Nombre del laboratorio': 'Lab name',
   'Ciclo': 'Cycle', 'Volver a laboratorios': 'Back to labs', 'Nuevo laboratorio': 'New lab',
   'Reporte': 'Report', 'Reportes': 'Reports', 'Buscar evidencia': 'Search evidence', 'Bandeja de evidencias': 'Evidence inbox',
   'Filtros avanzados': 'Advanced filters', 'Fecha desde': 'From date', 'Fecha hasta': 'To date',
@@ -289,7 +296,7 @@ const japanese = {
   'Ejecución': '実行', 'Fecha': '日付', 'Resultado': '結果', 'Revisión': '確認', 'Confirmada': '確認済み',
   'No hay registros para estos filtros.': '条件に一致する記録はありません。', 'Anterior': '前へ', 'Siguiente': '次へ',
   'Volver a ejecuciones': '実行一覧に戻る', 'Detalle': '詳細', 'Pendiente': '保留中', 'Aprobado': '合格',
-  'Fallido': '失敗', 'Bloqueado': 'ブロック', 'Activo': '有効', 'Inactiva': '無効', 'Activa': '有効',
+  'Fallido': '失敗', 'Bloqueado': 'ブロック', 'Bloqueados': 'ブロック', 'Activo': '有効', 'Inactiva': '無効', 'Activa': '有効',
   'Deshabilitada': '無効', 'Sí': 'はい', 'No': 'いいえ', 'Guardar': '保存', 'Cancelar': 'キャンセル',
   'Eliminar': '削除', 'Editar': '編集', 'Buscar': '検索', 'Ver': '表示', 'Abrir': '開く', 'Crear': '作成',
   'Nuevo': '新規', 'Acciones': '操作', 'Correo': 'メール', 'Cuenta': 'アカウント', 'Administrar': '管理',
@@ -309,7 +316,7 @@ const japanese = {
   'Nota de crédito': 'クレジットノート', 'Otro': 'その他', 'Pruebas': 'テスト', 'Funcionales': '機能テスト', 'Aprobada': '合格',
   'Mixto': '混在', 'Creado': '作成日', 'Casos': 'ケース', 'Avance': '進捗', 'Pasados': '合格', 'Pendientes': '保留中',
   'Casos ejecutados': '実行済みケース', 'Origen': '送信元', 'App iOS': 'iOSアプリ', 'Histórico': '履歴',
-  'Matriz de prueba': 'テストマトリックス', 'Enviar a Jira': 'Jiraに送信', 'Enviando…': '送信中…', 'Enviado a Jira': 'Jiraに送信済み',
+  'Matriz de prueba': 'テストマトリックス', 'Ver evidencias': '証拠を表示', 'Enviar a Jira': 'Jiraに送信', 'Actualizar Jira': 'Jiraを更新', 'Enviando…': '送信中…', 'Enviado a Jira': 'Jiraに送信済み',
   'Reintentar envío': '再送信', 'Ver tarea Jira': 'Jiraのタスクを表示',
   'Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.':
     'JiraプロジェクトまたはボードのURLを貼り付けてください。EviTestはURLからプロジェクトキーを取得します。同じプロジェクトを複数のラボで使用できます。',
@@ -372,6 +379,10 @@ const japanese = {
   'Revisar evidencia': '証拠を確認', 'Toma una foto o selecciona un archivo.': '写真を撮影するか、ファイルを選択してください。',
   'Esta evidencia no tiene imagen adjunta.': 'この証拠には画像が添付されていません。', 'Usar cámara': 'カメラを使う', 'Tomar foto': '写真を撮る',
   'Cerrar cámara': 'カメラを閉じる', 'Subir imagen': '画像をアップロード', 'Editar desde el original': '元画像から編集',
+  'Subir fotos': '写真をアップロード', 'Máximo de fotos alcanzado': '写真の上限に達しました', 'Quitar': '削除',
+  'Haz clic aquí y pega una captura con Ctrl+V o Cmd+V. Puedes agregar hasta 5 fotos a esta evidencia.': 'ここをクリックしてCtrl+VまたはCmd+Vでスクリーンショットを貼り付けます。この証拠には最大5枚の写真を追加できます。',
+  'Cada foto adicional puede tener hasta 8 MB.': '追加の写真は各8 MBまでです。',
+  'Una evidencia puede tener hasta 5 imágenes en total.': '1件の証拠に追加できる画像は合計5枚までです。',
   'Marcar zona sensible': '機密領域をマーク', 'Deshacer zona': '領域を元に戻す', 'Terminar marcado': 'マークを完了',
   'Leer texto con OCR': 'OCRでテキストを読み取る', 'Plantilla OCR': 'OCRテンプレート', 'Selecciona una plantilla': 'テンプレートを選択',
   'Aplicar plantilla': 'テンプレートを適用', 'Reemplazar PDF o Word': 'PDFまたはWordを置き換える', 'Subir PDF o Word': 'PDFまたはWordをアップロード',
@@ -399,7 +410,9 @@ const japanese = {
   'Todavía no hay pruebas registradas.': 'テストはまだ登録されていません。', 'Función de negocio': 'ビジネス機能',
   'Template de correo': 'メールテンプレート', 'Canal': 'チャネル', 'URL del ticket en Jira': 'JiraチケットURL',
   'URL del proyecto en Jira': 'JiraプロジェクトURL', 'Resultado esperado': '期待される結果', 'Pasos': '手順',
-  'Guardar caso': 'ケースを保存', 'Agregar caso': 'ケースを追加', 'Editar caso': 'ケースを編集', 'Nombre del caso': 'ケース名',
+  'Guardar caso': 'ケースを保存', 'Agregar caso': 'ケースを追加', 'Editar caso': 'ケースを編集',
+  'El ID de caso identifica las evidencias vinculadas y no se puede cambiar mientras tenga evidencias.': 'ケースIDは関連付けられた証拠を特定するため、証拠がある場合は変更できません。',
+  'Nombre del caso': 'ケース名',
   'Selecciona un laboratorio': 'ラボを選択', 'Selecciona entre 1 y 5 imágenes.': '画像を1〜5枚選択してください。',
   'Guardar para revisión': '確認用に保存', 'Confirmar imágenes': '画像を確認', 'Elige un proyecto, un laboratorio y un caso para registrar la evidencia.': '証拠を登録するプロジェクト、ラボ、ケースを選択してください。',
   'Escribe una expresión regular válida.': '有効な正規表現を入力してください。', 'Identificador de filtro inválido.': 'フィルター識別子が無効です。',
@@ -746,7 +759,8 @@ function control(name, value = '', options, settings = {}) {
 const options = (items, text = 'Todos') => ({ '': text, ...Object.fromEntries(items.map(item => [item, item])) })
 function pill(value, count) {
   const style = ['Confirmada', 'Aprobado', 'Ejecutado', 'En línea', 'Online'].includes(value) ? 'ok'
-    : ['Pendiente', 'En revisión', 'Bloqueado'].includes(value) ? 'pending' : ['Fallido', 'Fallado'].includes(value) ? 'error' : ''
+    : ['Pendiente', 'En revisión'].includes(value) ? 'pending'
+      : value === 'Bloqueado' ? 'blocked' : ['Fallido', 'Fallado'].includes(value) ? 'error' : ''
   return '<span class="pill ' + style + '">' + escape(count === undefined ? value : value + ': ' + count) + '</span>'
 }
 function table(head, rows, empty) {
@@ -975,11 +989,12 @@ function businessFunctionAnalytics(rows = []) {
       return output
     }
     const label = row.businessFunction + ': ' + row.failedCases + ' fallidos, ' + row.approvedCases
-      + ' aprobados, ' + row.pendingCases + ' pendientes'
+      + ' aprobados, ' + row.blockedCases + ' bloqueados, ' + row.pendingCases + ' pendientes'
     return filterButton(row, 'business-function-row', '<span class="business-function-name">' + escape(row.businessFunction)
       + '</span><svg class="business-function-bars" viewBox="0 0 100 12" role="img" aria-label="' + escape(label) + '">'
       + rect('business-bar-failed', row.failedCases) + rect('business-bar-approved', row.approvedCases)
-      + rect('business-bar-pending', row.pendingCases) + '</svg><strong>' + number(row.failedCases) + ' / '
+      + rect('business-bar-blocked', row.blockedCases) + rect('business-bar-pending', row.pendingCases)
+      + '</svg><strong>' + number(row.failedCases) + ' / '
       + number(row.totalCases) + '</strong>')
   }).join('')
   const rateRows = [...values].sort((a, b) => (b.executedCases > 0) - (a.executedCases > 0)
@@ -993,20 +1008,21 @@ function businessFunctionAnalytics(rows = []) {
       + number(row.failedCases) + ' / ' + number(row.executedCases) + '</small>'))
     .join('')
   const tableRows = values.map(row => '<tr><td>' + filterButton(row, 'business-function-table-link', escape(row.businessFunction))
-    + '</td><td>' + number(row.failedCases) + '</td><td>' + number(row.executedCases) + '</td><td>'
-    + (row.executedCases ? Math.round(row.failureRate) + '%' : '—') + '</td><td>' + number(row.pendingCases)
-    + '</td><td>' + number(row.approvedCases) + '</td></tr>')
+    + '</td><td>' + number(row.failedCases) + '</td><td>' + number(row.approvedCases) + '</td><td>'
+    + number(row.blockedCases) + '</td><td>' + number(row.pendingCases) + '</td><td>' + number(row.executedCases) + '</td><td>'
+    + (row.executedCases ? Math.round(row.failureRate) + '%' : '—') + '</td></tr>')
   return '<section class="panel business-function-analytics"><div class="section-heading"><h2>Calidad por función de negocio</h2></div>'
-    + '<p class="helper">Estado actual de casos por función. Los filtros de proyecto y laboratorio aplican; las fechas no alteran la matriz.</p>'
-    + '<div class="business-function-charts"><section class="business-function-chart"><h3>Fallidos por función de negocio</h3>'
+    + '<p class="helper">El indicador seleccionado, los filtros de proyecto y laboratorio se aplican a la calidad por función. Las fechas no alteran la matriz.</p>'
+    + '<div class="business-function-charts"><section class="business-function-chart"><h3>Casos por estado y función de negocio</h3>'
     + '<div class="business-function-legend"><span><i class="business-legend-failed"></i>Fallidos</span>'
-    + '<span><i class="business-legend-approved"></i>Aprobados</span><span><i class="business-legend-pending"></i>Pendientes</span></div>'
+    + '<span><i class="business-legend-approved"></i>Aprobados</span><span><i class="business-legend-blocked"></i>Bloqueados</span>'
+    + '<span><i class="business-legend-pending"></i>Pendientes</span></div>'
     + '<div class="business-function-list">' + stackedRows + '</div></section>'
     + '<section class="business-function-chart"><h3>Tasa de fallos y casos ejecutados</h3>'
     + '<p class="helper">Tasa = fallidos / casos ejecutados. Los pendientes no forman parte del denominador.</p>'
     + '<div class="business-function-list">' + rateRows + '</div></section></div>'
     + '<h3 class="business-function-table-title">Detalle por función de negocio</h3>'
-    + table(['Función de negocio', 'Fallidos', 'Casos ejecutados', 'Tasa de fallos', 'Pendientes', 'Aprobados'], tableRows,
+    + table(['Función de negocio', 'Fallidos', 'Aprobados', 'Bloqueados', 'Pendientes', 'Casos ejecutados', 'Tasa de fallos'], tableRows,
       'No hay casos funcionales para estos filtros.') + '</section>'
 }
 
@@ -1141,7 +1157,8 @@ function renderLabs(labs) {
     + escape(lab.cycle) + '</button></td><td data-label="Proyecto">' + escape(lab.project)
     + (lab.jiraProjectUrl ? '<small>' + jiraProjectAnchor(lab.jiraProjectUrl) + '</small>' : '') + '</td>'
     + '<td data-label="Creado">' + dateStamp(lab.created) + '</td><td data-label="Casos">' + lab.caseCount + '</td><td data-label="Avance"><div class="stat-pills">'
-    + pill('Aprobado', lab.approvedCount) + pill('Fallido', lab.failedCount) + pill('Pendiente', lab.pendingCount)
+    + pill('Aprobado', lab.approvedCount) + pill('Fallido', lab.failedCount) + pill('Bloqueado', lab.blockedCount)
+    + pill('Pendiente', lab.pendingCount)
     + '</div></td><td data-label="Allure">'
     + (lab.allureUrl ? allureAnchor(lab.allureUrl) + '<small>' + allureLegend + '</small>' : '—') + '</td>'
     + (editable ? '<td><div class="actions"><button data-edit-lab="' + index + '">Editar</button>'
@@ -1229,35 +1246,47 @@ function renderLab(lab) {
   const outcomeCounts = lab.cases.reduce((counts, item) => {
     if (item.outcome === 'Aprobado') counts.approved++
     else if (item.outcome === 'Fallido') counts.failed++
+    else if (item.outcome === 'Bloqueado') counts.blocked++
     else counts.pending++
     return counts
-  }, { approved: 0, failed: 0, pending: 0 })
+  }, { approved: 0, failed: 0, blocked: 0, pending: 0 })
   const executedCount = lab.cases.filter(item => Number(item.evidenceCount) > 0).length
   const visibleCases = lab.cases.map((item, index) => ({ item, index }))
     .filter(({ item }) => matrixCaseFilter === 'all' || (matrixCaseFilter === 'executed'
       ? Number(item.evidenceCount) > 0 : item.outcome === matrixCaseFilter))
-  const rows = visibleCases.map(({ item, index }) => '<tr><td data-label="Caso">' + escape(item.caseId)
+  const rows = visibleCases.map(({ item, index }) => {
+    const pendingJiraEvidenceCount = Number(item.jiraPendingEvidenceCount || 0)
+    const jiraDisabled = item.jiraSyncStatus === 'sending'
+      || (item.jiraSyncStatus === 'sent' && pendingJiraEvidenceCount === 0) || !lab.jiraProjectUrl
+    const jiraLabel = item.jiraSyncStatus === 'sending' ? 'Enviando…'
+      : item.jiraSyncStatus === 'failed' ? 'Reintentar envío'
+        : item.jiraSyncStatus === 'sent' ? pendingJiraEvidenceCount ? 'Actualizar Jira' : 'Enviado a Jira'
+          : 'Enviar a Jira'
+    return '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
     + escape(item.name) + '</button>' + (item.jiraIssueUrl ? '<small>' + externalAnchor(item.jiraIssueUrl, 'Ver tarea Jira') + '</small>' : '')
     + (item.jiraTicketUrl && item.jiraTicketUrl !== item.jiraIssueUrl
       ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
     + '</td><td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + (item.evidenceCount
-      ? '<button class="link" data-case-evidence="' + index + '">Ver ' + item.evidenceCount + '</button>' : '0')
+      ? '<button type="button" class="evidence-view-button" data-case-evidence="' + index
+        + '"><span>Ver evidencias</span><span class="evidence-view-count">(' + item.evidenceCount + ')</span></button>' : '0')
     + '</td>' + (canEdit() ? '<td><div class="actions"><button data-case-upload="' + index + '">Subir evidencia</button>'
-      + '<button data-case-batch="' + index + '">Subir varias imágenes</button>'
       + '<button data-case-edit="' + index + '">Editar</button>'
-      + '<button data-case-jira="' + index + '"' + (['sent', 'sending'].includes(item.jiraSyncStatus) || !lab.jiraProjectUrl ? ' disabled' : '')
+      + '<button data-case-jira="' + index + '"' + (jiraDisabled ? ' disabled' : '')
       + (!lab.jiraProjectUrl ? ' title="Configura la URL del proyecto o tablero Jira en el laboratorio para habilitar el envío."'
-        : item.jiraSyncError ? ' title="' + escape(item.jiraSyncError) + '"' : '') + '>'
-      + (item.jiraSyncStatus === 'sent' ? 'Enviado a Jira' : item.jiraSyncStatus === 'sending'
-        ? 'Enviando…' : item.jiraSyncStatus === 'failed' ? 'Reintentar envío' : 'Enviar a Jira')
-      + '</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>')
+        : item.jiraSyncError ? ' title="' + escape(item.jiraSyncError) + '"'
+          : pendingJiraEvidenceCount ? ' title="' + pendingJiraEvidenceCount + ' evidencia(s) nueva(s) para enviar a Jira."' : '') + '>'
+      + jiraLabel
+      + '</button><button class="danger" data-case-delete="' + index + '">Eliminar</button></div></td>' : '') + '</tr>'
+  })
   main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
     '<button id="back-labs" class="action-highlight">Volver a laboratorios</button>')
     + '<section class="panel"><h2>Resumen de ejecución de la matriz</h2><dl class="dashboard-stats matrix-summary">'
     + [['all', 'Casos totales', lab.cases.length], ['executed', 'Casos ejecutados', executedCount], ['Aprobado', 'Pasados', outcomeCounts.approved],
-      ['Fallido', 'Fallidos', outcomeCounts.failed], ['Pendiente', 'Pendientes', outcomeCounts.pending]]
-      .map(([filter, label, value]) => '<div class="panel' + (matrixCaseFilter === filter ? ' selected' : '') + '"><dt>'
+      ['Fallido', 'Fallidos', outcomeCounts.failed], ['Bloqueado', 'Bloqueados', outcomeCounts.blocked],
+      ['Pendiente', 'Pendientes', outcomeCounts.pending]]
+      .map(([filter, label, value]) => '<div class="panel matrix-summary-card matrix-stat-' + filter
+        + (matrixCaseFilter === filter ? ' selected' : '') + '"><dt>'
         + '<button type="button" class="matrix-stat-button" data-matrix-filter="' + filter + '" aria-pressed="'
         + (matrixCaseFilter === filter) + '"><span>' + label + '</span><strong>' + value + '</strong></button></dt></div>').join('')
     + '</dl></section>'
@@ -1275,10 +1304,8 @@ function renderLab(lab) {
     renderLab(lab)
   }
   for (const button of $$('[data-case-view]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseView])
-  for (const button of $$('[data-case-evidence]')) button.onclick = () => {
-    const item = lab.cases[button.dataset.caseEvidence]
-    return showExecution({ ...lab, ...item, matrixCaseId: item.id }, { lab, item })
-  }
+  for (const button of $$('[data-case-evidence]')) button.onclick = () =>
+    openCaseEvidence(lab, lab.cases[button.dataset.caseEvidence])
   if (!canEdit()) return
   const path = '/functional-labs/' + lab.id
   $('#edit-lab').onclick = () => labDialog(lab)
@@ -1286,7 +1313,6 @@ function renderLab(lab) {
   $('#delete-lab').onclick = () => deleteLab(lab)
   $('#new-case').onclick = () => caseDialog(lab)
   for (const button of $$('[data-case-upload]')) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.caseUpload])
-  for (const button of $$('[data-case-batch]')) button.onclick = () => matrixImageDialog(lab, lab.cases[button.dataset.caseBatch])
   for (const button of $$('[data-case-edit]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseEdit])
   for (const button of $$('[data-case-jira]')) button.onclick = async () => {
     const item = lab.cases[button.dataset.caseJira]
@@ -1294,10 +1320,15 @@ function renderLab(lab) {
     button.textContent = 'Enviando…'
     try {
       const result = await api(path + '/cases/' + item.id + '/jira', { method: 'POST', data: {} })
+      const count = Number(result.evidenceCount || 0)
+      const updated = result.action === 'updated'
       toast(result.issueKey ? (user?.language === 'en'
-        ? 'Jira task ' + result.issueKey + ' was created and linked to this case.'
-        : user?.language === 'ja' ? 'Jiraタスク ' + result.issueKey + ' を作成し、このケースに関連付けました。'
-          : 'Jira creó la tarea ' + result.issueKey + ' y quedó vinculada al caso.')
+        ? updated ? 'Jira task ' + result.issueKey + ' updated with ' + count + ' new evidence item' + (count === 1 ? '.' : 's.')
+          : 'Jira task ' + result.issueKey + ' was created and linked to this case.'
+        : user?.language === 'ja' ? updated ? 'Jiraタスク ' + result.issueKey + ' に新しい証拠を ' + count + ' 件追加しました。'
+          : 'Jiraタスク ' + result.issueKey + ' を作成し、このケースに関連付けました。'
+          : updated ? 'La tarea Jira ' + result.issueKey + ' se actualizó con ' + count + ' evidencia(s) nueva(s).'
+            : 'Jira creó la tarea ' + result.issueKey + ' y quedó vinculada al caso.')
         : user?.language === 'ja' ? 'タスクをJiraに送信しました。' : 'Tarea enviada a Jira.')
     } catch (error) { toast(error.message, true) }
     await load('functional', { preserveScroll: true })
@@ -1313,45 +1344,6 @@ function renderLab(lab) {
 function attachMatrixEvidence(lab, item) {
   editor(undefined, { project: lab.project, cycle: lab.cycle, caseId: item.caseId, variant: item.variant,
     name: item.name, matrixCaseId: item.id })
-}
-
-function matrixImageDialog(lab, item) {
-  const now = new Date()
-  openDialog('Subir varias imágenes', '<form class="dialog-body grid" id="matrix-image-form">'
-    + '<p class="full">' + escape([lab.project, lab.cycle, item.caseId, item.variant].filter(Boolean).join(' / ')) + '</p>'
-    + '<label class="full">Imágenes de evidencia<input id="matrix-image-files" type="file" multiple required accept="image/jpeg,image/png,image/webp"></label>'
-    + '<p class="helper full" id="matrix-image-count" aria-live="polite"></p>'
-    + '<p class="helper full">Hasta 5 imágenes JPG, PNG o WebP de 8 MB cada una. Todas compartirán la misma ejecución y resultado.</p>'
-    + control('name', item.name, undefined, { required: true, full: true })
-    + control('execution', '1', undefined, { required: true })
-    + control('result', 'Pendiente', results)
-    + control('type', 'Otro', types)
-    + control('memberid', '', undefined, { placeholder: 'Ej. FIDO434234234334' })
-    + control('date', localDateValue(now), undefined, { type: 'date' })
-    + control('time', now.toTimeString().slice(0, 5), undefined, { type: 'time' })
-    + '<div class="actions full"><button type="submit" value="Pendiente" class="primary">Guardar para revisión</button>'
-    + '<button type="submit" value="Confirmada">Confirmar imágenes</button></div>'
-    + '<p class="full error-text" id="matrix-image-error" role="alert"></p></form>', true)
-  const form = $('#matrix-image-form')
-  const files = $('#matrix-image-files')
-  const count = $('#matrix-image-count')
-  files.onchange = () => {
-    count.textContent = files.files.length ? files.files.length + ' imágenes seleccionadas' : ''
-  }
-  bind(form, async event => {
-    const images = [...files.files]
-    if (!images.length || images.length > 5) throw new Error('Selecciona entre 1 y 5 imágenes.')
-    if (images.some(image => image.size > 8 * 1024 * 1024)) throw new Error('Cada imagen debe pesar hasta 8 MB.')
-    const payload = new FormData()
-    payload.append('data', JSON.stringify({ ...data(form), status: event.submitter?.value || 'Pendiente' }))
-    for (const image of images) payload.append('images', image)
-    const { ids } = await api('/functional-labs/' + lab.id + '/cases/' + item.id + '/evidences', { method: 'POST', data: payload })
-    if (!form.isConnected) return
-    closeDialog()
-    await load('functional')
-    refreshNotifications()
-    toast(ids.length === 1 ? 'Imagen guardada.' : ids.length + ' imágenes guardadas.')
-  }, $('#matrix-image-error'))
 }
 
 async function chooseMatrixCase() {
@@ -1399,6 +1391,22 @@ async function chooseMatrixCase() {
   }
 }
 
+function caseEvidenceAction(item) {
+  return Number(item?.evidenceCount) > 0
+    ? '<button type="button" class="evidence-view-button" id="case-view-evidence"><span>Ver evidencias</span>'
+      + '<span class="evidence-view-count">(' + item.evidenceCount + ')</span></button>' : ''
+}
+
+function openCaseEvidence(lab, item) {
+  closeDialog()
+  return showExecution({ ...lab, ...item, matrixCaseId: item.id }, { lab, item })
+}
+
+function bindCaseEvidence(lab, item) {
+  const button = $('#case-view-evidence')
+  if (button) button.onclick = () => openCaseEvidence(lab, item)
+}
+
 function caseDialog(lab, item, onCreate) {
   if (!canEdit()) {
     openDialog(item.name, '<div class="dialog-body grid">'
@@ -1407,9 +1415,12 @@ function caseDialog(lab, item, onCreate) {
       + '<p><strong>Canal</strong><br>' + escape(item.channel || '—') + '</p>'
       + '<div class="full"><h3>Pasos</h3><p class="case-text">' + escape(item.steps || '—') + '</p></div>'
       + '<div class="full"><h3>Resultado esperado</h3><p class="case-text">' + escape(item.expected || '—') + '</p></div>'
-      + jiraTicketField(item.jiraTicketUrl) + '</div>', true)
+      + jiraTicketField(item.jiraTicketUrl)
+      + (Number(item.evidenceCount) > 0 ? '<div class="actions full">' + caseEvidenceAction(item) + '</div>' : '') + '</div>', true)
+    bindCaseEvidence(lab, item)
     return
   }
+  const editing = Boolean(item)
   openDialog(item ? 'Editar caso' : 'Agregar caso', '<form class="dialog-body grid" id="case-form">'
     + control('caseId', item?.caseId, undefined, { required: true }) + control('variant', item?.variant)
     + control('name', item?.name, undefined, { label: 'Nombre del caso', required: true, full: true })
@@ -1419,18 +1430,18 @@ function caseDialog(lab, item, onCreate) {
     + jiraTicketField(item?.jiraTicketUrl)
     + control('steps', item?.steps, undefined, { label: 'Pasos', type: 'textarea', full: true })
     + control('expected', item?.expected, undefined, { label: 'Resultado esperado', type: 'textarea', full: true })
-    + '<div class="actions full"><button class="primary">Guardar caso</button></div>'
+    + '<div class="actions full">' + caseEvidenceAction(item) + '<button class="primary">Guardar caso</button></div>'
     + '<p class="full error" id="case-error" role="alert"></p></form>', true)
   const form = $('#case-form')
-  if (item?.evidenceCount) {
+  bindCaseEvidence(lab, item)
+  if (editing && item?.evidenceCount) {
     form.elements.caseId.readOnly = true
-    form.elements.variant.readOnly = true
   }
   bind(form, async () => {
     const values = data(form)
     delete values.jiraTicketUrl
-    const saved = await api('/functional-labs/' + lab.id + '/cases' + (item ? '/' + item.id : ''),
-      { method: item ? 'PUT' : 'POST', data: values })
+    const saved = await api('/functional-labs/' + lab.id + '/cases' + (editing ? '/' + item.id : ''),
+      { method: editing ? 'PUT' : 'POST', data: values })
     closeDialog()
     if (onCreate) return onCreate({ ...values, id: saved.id })
     await load('functional')
@@ -2551,7 +2562,7 @@ function openTextTemplate(item, kind = 'text') {
 
 function editor(item, matrixCase) {
   const editable = canEdit()
-  const hasImage = !item || item.hasImage
+  const hasImage = !item || item.hasPrimaryImage
   const now = new Date()
   const initial = item || {
     project: filters.project || '', cycle: filters.cycle || '', caseId: filters.caseId || '',
@@ -2561,12 +2572,15 @@ function editor(item, matrixCase) {
   }
   const entry = (name, settings, choices) => control(name, initial[name], choices, settings)
   openDialog(item ? 'Revisar evidencia' : 'Nueva evidencia', '<div class="dialog-body editor"><section>'
-    + '<div class="preview" id="picture"><p id="picture-empty">' + icon('image') + (item && !hasImage
+    + '<div class="preview" id="picture" tabindex="0"><p id="picture-empty">' + icon('image') + (item && !hasImage
       ? 'Esta evidencia no tiene imagen adjunta.' : 'Toma una foto o selecciona un archivo.') + '</p><video id="video" playsinline autoplay muted hidden></video><canvas id="preview" aria-label="Vista previa de la evidencia" hidden></canvas></div>'
     + (item && hasImage ? '<a href="' + imageLink(item.id, 'original') + '" target="_blank" rel="noopener">Ver imagen original</a>' : '')
+    + (editable ? '<p class="helper">Haz clic aquí y pega una captura con Ctrl+V o Cmd+V. Puedes agregar hasta 5 fotos a esta evidencia.</p>'
+      + '<div id="evidence-gallery" class="evidence-gallery">' + (item?.images || []).map((image, index) => '<a href="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/original" target="_blank" rel="noopener" aria-label="Foto ' + (index + 2) + '"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 2) + '"></a>').join('') + '</div>' : '')
     + (!editable ? '' : '<div class="actions">'
-      + (!item ? '<button id="camera">' + icon('camera') + 'Usar cámara</button><button id="take" hidden>Tomar foto</button><button id="stop-camera" hidden>Cerrar cámara</button><button id="browse">Subir imagen</button><input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden><input type="file" id="capture" accept="image/*" capture="environment" hidden>'
-        : hasImage ? '<button id="reset-original">Editar desde el original</button>' : '')
+      + (!item ? '<button id="camera">' + icon('camera') + 'Usar cámara</button><button id="take" hidden>Tomar foto</button><button id="stop-camera" hidden>Cerrar cámara</button>' : '')
+      + '<button id="browse">Subir fotos</button><input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden><input type="file" id="capture" accept="image/*" capture="environment" hidden>'
+      + (item && hasImage ? '<button id="reset-original">Editar desde el original</button>' : '')
       + '</div><div id="image-tools" class="stack" hidden>' + imageAdjustmentControls()
       + '<div class="actions"><button id="mask" aria-pressed="false">Marcar zona sensible</button><button id="undo-mask" hidden>Deshacer zona</button></div>'
       + '<p id="mask-help" class="helper" hidden>Arrastra sobre la imagen para cubrir una zona en Word. El original queda disponible dentro de la aplicación.</p>'
@@ -2618,6 +2632,8 @@ function editor(item, matrixCase) {
   let cameraRevision = 0
   let source
   let original
+  const queuedImages = []
+  const initialImageCount = item ? (item.hasPrimaryImage ? 1 : 0) + (item.images?.length || 0) : 0
   let stream
   let angle = 0
   let changed = false
@@ -2627,6 +2643,10 @@ function editor(item, matrixCase) {
   let masks = (item?.masks || []).map(mask => ({ ...mask }))
   let maskMode = false
   let pointerStart
+
+  function storedImageCount() {
+    return item ? initialImageCount : (original ? 1 : 0)
+  }
 
   function stopCamera() {
     cameraRevision++
@@ -2642,7 +2662,40 @@ function editor(item, matrixCase) {
       $('#stop-camera', dialog).hidden = true
     }
   }
-  cleanup = () => { live = false; stopCamera() }
+  cleanup = () => { live = false; stopCamera(); queuedImages.forEach(image => URL.revokeObjectURL(image.url)) }
+
+  function renderEvidenceGallery() {
+    const gallery = $('#evidence-gallery', dialog)
+    const existingCount = item?.images?.length || 0
+    gallery.innerHTML = queuedImages.map((image, index) => '<div class="evidence-gallery-item"><img src="' + image.url + '" alt="Foto agregada"><button type="button" data-remove-image="' + index + '">Quitar</button></div>').join('')
+      + (item?.images || []).map((image, index) => '<a href="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/original" target="_blank" rel="noopener"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 2) + '"></a>').join('')
+    gallery.querySelectorAll('[data-remove-image]').forEach(button => { button.onclick = () => {
+      const removed = queuedImages.splice(Number(button.dataset.removeImage), 1)[0]
+      URL.revokeObjectURL(removed.url)
+      renderEvidenceGallery()
+    } })
+    const remaining = 5 - storedImageCount() - queuedImages.length
+    $('#browse').disabled = remaining <= 0
+    $('#browse').textContent = remaining > 0 ? 'Subir fotos (' + remaining + ')' : 'Máximo de fotos alcanzado'
+  }
+
+  async function appendEvidenceImages(files) {
+    const accepted = [...files].filter(file => file.type.startsWith('image/'))
+    if (!accepted.length) return
+    let available = 5 - storedImageCount() - queuedImages.length
+    if (!item && !original) {
+      const first = accepted.shift()
+      await setSource(first, true)
+      available--
+    }
+    if (accepted.length > available) throw new Error('Una evidencia puede tener hasta 5 imágenes en total.')
+    for (const file of accepted) {
+      if (file.size > 8 * 1024 * 1024) throw new Error('Cada foto adicional puede tener hasta 8 MB.')
+      queuedImages.push({ blob: file, name: file.name || 'foto-' + (initialImageCount + queuedImages.length + 1) + '.png', url: URL.createObjectURL(file) })
+    }
+    renderEvidenceGallery()
+    status.textContent = ''
+  }
 
   function showMasks(pending) {
     const ctx = canvas.getContext('2d')
@@ -2675,6 +2728,7 @@ function editor(item, matrixCase) {
     if (!live || revision !== sourceRevision) return
     source = image
     if (!item) original = blob
+    if (!item && editable && $('#evidence-gallery', dialog)) renderEvidenceGallery()
     if (replace) {
       changed = true
       if (masks.length) status.textContent = 'Vuelve a marcar las zonas sensibles después de ajustar la imagen.'
@@ -2729,6 +2783,22 @@ function editor(item, matrixCase) {
     if (live) status.textContent = 'No se pudieron cargar las plantillas. Puedes usar la lectura general.'
   })
 
+  {
+    renderEvidenceGallery()
+    $('#browse').onclick = () => $('#file').click()
+    $('#file').onchange = async () => {
+      const files = [...$('#file').files]
+      $('#file').value = ''
+      try { await appendEvidenceImages(files) } catch (error) { if (live) status.textContent = error.message || 'No se pudieron agregar las fotos.' }
+    }
+    dialog.addEventListener('paste', event => {
+      const images = [...(event.clipboardData?.items || [])].filter(clipboardItem => clipboardItem.type.startsWith('image/'))
+        .map(clipboardItem => clipboardItem.getAsFile()).filter(Boolean)
+      if (!images.length) return
+      event.preventDefault()
+      appendEvidenceImages(images).catch(error => { if (live) status.textContent = error.message || 'No se pudieron pegar las fotos.' })
+    })
+  }
   if (!item) {
     $('#camera').onclick = act(async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -2769,8 +2839,8 @@ function editor(item, matrixCase) {
       await setSource(await canvasJPEG(frame), true)
       if (live) $('#camera').innerHTML = icon('camera') + 'Repetir foto'
     })
-    $('#browse').onclick = () => $('#file').click()
-    for (const input of [$('#file'), $('#capture')]) input.onchange = async () => {
+    $('#capture').onchange = async () => {
+      const input = $('#capture')
       const file = input.files[0]
       input.value = ''
       if (!file) return
@@ -2907,11 +2977,11 @@ function editor(item, matrixCase) {
   }
 
   if (initial.matrixCaseId) {
-    for (const name of ['project', 'cycle', 'caseId', 'variant']) form.elements[name].readOnly = true
+    for (const name of ['project', 'cycle', 'caseId']) form.elements[name].readOnly = true
   }
   bind(form, async event => {
     const attachment = $('#evidence-attachment')?.files[0]
-    if (!item && !original && !attachment) throw new Error('Sube una imagen o un PDF/Word antes de guardar.')
+    if (!item && !original && !queuedImages.length && !attachment) throw new Error('Sube una imagen o un PDF/Word antes de guardar.')
     if (stream) throw new Error('Toma la foto o cierra la cámara antes de guardar.')
     const payload = new FormData()
     if (attachment && attachment.size > 10 * 1024 * 1024) throw new Error('El adjunto no puede superar 10 MB.')
@@ -2922,6 +2992,7 @@ function editor(item, matrixCase) {
     if (original) payload.append('original', original, 'original')
     if (changed && source) payload.append('adjusted', await canvasJPEG(clean), 'ajustada.jpg')
     if (attachment) payload.append('attachment', attachment, attachment.name)
+    for (const image of queuedImages) payload.append('extraImages', image.blob, image.name)
     if (!live) return
     await api(item ? '/evidences/' + item.id : '/evidences', { method: item ? 'PUT' : 'POST', data: payload })
     if (live) closeDialog()

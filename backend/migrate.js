@@ -15,10 +15,12 @@ import * as teams from './migrations/011-teams.js'
 import * as auditSource from './migrations/012-audit-source.js'
 import * as jiraCaseSync from './migrations/013-jira-case-sync.js'
 import * as japaneseLanguage from './migrations/014-japanese-language.js'
+import * as jiraEvidenceSync from './migrations/015-jira-evidence-sync.js'
+import * as evidenceImages from './migrations/016-evidence-images.js'
 
 const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail, functionalCaseContext,
   highVolumeIndexes, evidenceAttachments, documentOnlyEvidence, functionalLabCreated, userLanguage, teams, auditSource,
-  jiraCaseSync, japaneseLanguage]
+  jiraCaseSync, japaneseLanguage, jiraEvidenceSync, evidenceImages]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()

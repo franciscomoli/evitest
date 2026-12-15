@@ -411,8 +411,9 @@ export async function makeReport(rows, format, group, origin, imageFor) {
       for (const [field, label] of names) {
         if (field !== 'name' && item[field]) children.push(new Paragraph(label + ' — ' + item[field]))
       }
-      const image = await imageFor(item)
-      if (image) {
+      const selectedImages = await imageFor(item)
+      const images = selectedImages == null ? [] : Array.isArray(selectedImages) ? selectedImages : [selectedImages]
+      for (const image of images) {
         const scale = Math.min(1, 480 / image.info.width, 580 / image.info.height)
         children.push(new Paragraph({ children: [new ImageRun({
           data: image.data, type: 'jpg', transformation: {
@@ -420,7 +421,8 @@ export async function makeReport(rows, format, group, origin, imageFor) {
             height: Math.max(1, Math.round(image.info.height * scale))
           }
         })] }))
-      } else {
+      }
+      if (!images.length) {
         children.push(new Paragraph('Imagen omitida por configuración de privacidad.'))
       }
     }

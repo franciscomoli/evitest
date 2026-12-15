@@ -94,6 +94,11 @@ export function createJiraClient({ env = process.env, fetchImpl = fetch } = {}) 
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields })
       })
     },
+    async updateIssue(issueKey, fields) {
+      return request('issue/' + encodeURIComponent(issueKey), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields })
+      })
+    },
     async issueAttachments(issueKey) {
       const result = await request('issue/' + encodeURIComponent(issueKey) + '?fields=attachment')
       return result?.fields?.attachment ?? []

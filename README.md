@@ -102,21 +102,31 @@ HTTPS_PORT=443
 1. Ejecuta nuevamente `docker compose --profile demo-db up -d`. Permite conexiones locales al puerto 443 en el firewall si hace falta.
 2. Caddy genera una CA local. Exporta **solo el certificado raíz público** con `docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./evitest-local-ca.crt`. Instálalo y confía en él en los dispositivos de prueba. En iOS, después de instalar el perfil, activa la confianza total en Ajustes → General → Información → Ajustes de confianza de certificados. En Android, la opción suele estar en Seguridad → Instalar certificado → Certificado de CA. La ubicación depende del fabricante y las políticas del dispositivo. Retira la CA de los dispositivos al terminar.
 3. Abre exactamente la URL HTTPS configurada en ambos dispositivos. Si el equipo está gestionado y no admite una CA local, usa el despliegue con DNS público descrito más abajo. Para probar solo la carga en una red privada con datos ficticios, puedes usar `SITE_ADDRESS=:80`, `BIND_ADDRESS=192.168.1.50`, `HTTP_PORT=8787` y `PUBLIC_ORIGIN=http://192.168.1.50:8787`. Sustituye la IP por la de tu equipo y permite el puerto en el firewall si hace falta. El permiso de cámara web depende de un contexto seguro y un certificado confiable. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
-4. En el celular, inicia sesión en la web y elige **Nueva evidencia**. Selecciona el proyecto **POS Retail**, el laboratorio **Regresión POS** y el caso **TC-002**, variante **P04-A**. Puedes crear un caso nuevo en el laboratorio seleccionado. Toma la foto con **Usar cámara** o elige **Subir imagen**. Ejecuta **Leer texto con OCR**, revisa los campos y guarda como pendiente o confirmada. Usa el número de ejecución **1** para asociarla a los datos de ejemplo.
+4. En el celular, inicia sesión en la web y elige **Nueva evidencia**. Selecciona el proyecto **POS Retail**, el laboratorio **Regresión POS** y el caso **TC-002**, variante **P04-A**. Puedes crear un caso nuevo en el laboratorio seleccionado. Toma la foto con **Usar cámara** o elige **Subir fotos**. En computador también puedes copiar una captura y pegarla con Ctrl+V/Cmd+V dentro del editor. Cada evidencia admite hasta cinco imágenes; las fotos añadidas se guardan en el mismo registro. Ejecuta **Leer texto con OCR**, revisa los campos y guarda como pendiente o confirmada. Usa el número de ejecución **1** para asociarla a los datos de ejemplo.
 5. En el computador, inicia sesión con el mismo usuario, busca el folio corregido y selecciona la evidencia. Exporta a Excel y luego a Word. En Word selecciona **Incluir imágenes revisadas**, o marca al menos una zona sensible en cada imagen que quieras incluir con la opción predeterminada. Abre el DOCX sin conexión y verifica la imagen. En Excel, **Abrir evidencia** te lleva a una vista que requiere sesión.
 6. Repite con una foto borrosa o cámara bloqueada. Puedes subir un JPG, PNG o WebP y editar los campos manualmente. La bandeja permite reabrir pendientes y el elemento **Editar desde el original** permite volver a ajustar la foto.
 
 ## Avance en matrices de prueba
 
+En la matriz puedes editar la variante de un caso aunque tenga evidencias. Si la combinación ID de caso + variante no existe en otro caso del laboratorio, el cambio se aplica a todas sus evidencias vinculadas y a las ejecuciones agrupadas. Las evidencias también permiten editar su variante por separado; las nuevas heredan la variante actual del caso. El mismo ID puede existir en otros laboratorios.
+
 En **Funcionales → Matrices de prueba por proyecto**, cada laboratorio muestra el total de casos y sus contadores de avance. El conteo usa el resultado y el estado de revisión de las evidencias vinculadas al proyecto, ciclo, caso y variante. Una evidencia fallida marca el caso como **Fallido**. Un caso con evidencias queda **Aprobado** cuando todas tienen resultado **Aprobado** y revisión **Confirmada**. Los demás casos quedan **Pendientes**, incluidos los que aún no tienen evidencias.
 
 En la **Matriz de prueba** de cada laboratorio, la columna **Estado** muestra el indicador de cada caso con la misma regla.
+
+Los casos con evidencias muestran **Ver evidencias** y su cantidad en la matriz y en el modal que se abre al pulsar el nombre del caso. El botón abre la bandeja filtrada por ese caso.
 
 Usa **Editar laboratorio** para cambiar su nombre o **Renombrar proyecto** para cambiar el nombre del proyecto en todos sus laboratorios. Cada laboratorio mantiene su ID y su nombre es único dentro del proyecto. Los casos, las ejecuciones, las evidencias y sus imágenes conservan sus vínculos. Los archivos de reporte ya generados conservan los nombres de la fecha de exportación.
 
 En el **Dashboard**, seleccionar **Proyecto** muestra todas sus ejecuciones y casos de matrices. Si eliges también un **Laboratorio**, la lista y los contadores se limitan a ese laboratorio. Las fechas filtran las evidencias.
 
 La migración `003-execution-labs` vincula las ejecuciones existentes con sus laboratorios. Con `DB_INIT=1` se aplica al iniciar la API. En instalaciones con `DB_INIT=0`, ejecuta `node backend/migrate.js` con las variables de conexión del usuario de migraciones antes de actualizar la API.
+
+## Integración con Jira
+
+Configura en cada laboratorio la URL del proyecto o tablero Jira. Al pulsar **Enviar a Jira**, EviTest crea una tarea estándar para el caso y adjunta sus evidencias actuales. Si luego registras otra evidencia para ese caso, el botón **Actualizar Jira** vuelve a habilitarse. Al usarlo, EviTest conserva la tarea existente, actualiza la descripción del caso y agrega los archivos de las evidencias nuevas. Si el envío falla, puedes reintentarlo desde el mismo botón; no crea otra tarea ni duplica adjuntos que Jira ya recibió.
+
+La migración `015-jira-evidence-sync` registra las evidencias sincronizadas y toma las evidencias existentes de las tareas ya enviadas como punto de partida. Para instalaciones con `DB_INIT=0`, ejecuta `node backend/migrate.js` antes de actualizar la API.
 
 Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members view** o **transaction amount view** e ingresar un **Member ID** opcional con formato RUT o FIDO seguido de dígitos. El campo se guarda cifrado con los datos del documento.
 
@@ -219,7 +229,8 @@ Si ya tienes un servidor con HTTPS y MySQL, puedes usarlo. Para un piloto con My
 
 - `npm test` ejecuta las pruebas unitarias de extracción OCR, validación de imágenes, máscaras de privacidad y contenido de reportes. Requiere Node.js 24 y las dependencias instaladas con `npm ci`.
 - `npm run test:coverage` mide líneas, ramas y funciones de `backend/documents.js` durante las pruebas unitarias.
-- `npm run test:functional` comprueba la API con MySQL y Tesseract reales en Docker Compose. Cubre el OCR por recuadros, etiquetas y posición relativa, las fotos de referencia, los permisos, el flujo de evidencias, las descargas de reportes y la administración de cuentas. También ejecuta Chromium sin interfaz gráfica para comprobar el formulario de creación de usuarios y las vistas de Administrador, Editor QA y Lector. Usa una base temporal aislada y retira sus contenedores al terminar.
+- `npm run test:api` levanta una base temporal independiente y ejecuta los flujos HTTP de login, creación de evidencias, laboratorios, casos y evidencias vinculadas. También verifica los seis filtros del Dashboard aplicados a calidad por función de negocio. Genera credenciales de prueba aleatorias para cada ejecución y elimina los contenedores al terminar.
+- `npm run test:functional` comprueba la API con MySQL y Tesseract reales en Docker Compose. Cubre el OCR por recuadros, etiquetas y posición relativa, las fotos de referencia, los permisos, el flujo de evidencias, las descargas de reportes y la administración de cuentas. También ejecuta Chromium sin interfaz gráfica para comprobar el formulario de creación de usuarios, las vistas de Administrador, Editor QA y Lector, y que los seis indicadores del Dashboard filtren la tabla de calidad por función de negocio. Usa una base temporal aislada y retira sus contenedores al terminar.
 - `TEST_DB_IMAGE=mariadb:11.4 npm run test:functional` repite la suite funcional contra MariaDB para verificar compatibilidad con QA. El resultado de cobertura unitaria corresponde al módulo de documentos.
 
 ## Chequeos de seguridad
@@ -230,7 +241,7 @@ Si ya tienes un servidor con HTTPS y MySQL, puedes usarlo. Para un piloto con My
 
 ## Integración continua en GitHub
 
-GitHub Actions ejecuta el workflow [CI](.github/workflows/ci.yml) en cada push, pull request y ejecución manual. Los cuatro trabajos verifican sintaxis y cobertura unitaria, pruebas funcionales con Docker y Chromium, dependencias y análisis estático con Semgrep, y secretos en el historial Git. Gitleaks oculta los valores encontrados en el registro. El workflow usa permisos de lectura y las pruebas funcionales usan una base de datos temporal con credenciales de prueba.
+GitHub Actions ejecuta el workflow [CI](.github/workflows/ci.yml) en cada push, pull request y ejecución manual. Los cinco trabajos verifican sintaxis y cobertura unitaria, flujos de API, pruebas funcionales con Docker y Chromium, dependencias y análisis estático con Semgrep, y secretos en el historial Git. Gitleaks oculta los valores encontrados en el registro. El workflow usa permisos de lectura y las suites API y funcional usan bases de datos temporales.
 
 ## Mantenimiento del README
 

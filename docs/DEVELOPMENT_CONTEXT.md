@@ -22,18 +22,21 @@ EviTest gestiona pruebas QA, evidencias y ejecuciones POS. Una persona puede cap
 - El comportamiento anterior ya está aplicado: `qa_functional_labs` declara `UNIQUE (project, cycle)` y la API presenta un conflicto si se intenta repetir la combinación al crear o renombrar. La restricción usa actualmente el nombre del proyecto y del laboratorio; si se normaliza en el futuro, migrarla a `UNIQUE (project_id, cycle)` comprobando primero duplicados y manteniendo los vínculos existentes.
 - Los nombres de proyecto tienen actualmente una restricción `UNIQUE` en `qa_projects`; confirmar antes de cambiar esa regla.
 - Un laboratorio contiene **Casos funcionales**. Las evidencias se vinculan al caso y a una ejecución; un caso puede tener varias evidencias.
-- Regla del estado de un caso de matriz: **Fallido** si al menos una evidencia está fallida; **Aprobado** únicamente si hay evidencia y todas están Aprobadas y Confirmadas; en los demás casos queda **Pendiente**. Los casos sin evidencia están pendientes.
+- En la matriz del laboratorio y en el modal del nombre de caso, **Ver evidencias** aparece solo cuando hay registros y abre la bandeja filtrada por el caso.
+- Dentro de un laboratorio, el ID + variante del caso son únicos, y el mismo ID puede repetirse en otro laboratorio. La variante del caso es editable aunque tenga evidencias; si la combinación nueva no existe, se actualizan las evidencias vinculadas y se consolidan ejecuciones con el mismo código. Las evidencias se pueden editar individualmente después, y las nuevas heredan la variante actual del caso. El ID del caso permanece bloqueado si tiene evidencia vinculada.
+- Regla del estado de un caso de matriz: **Fallido** si al menos una evidencia está fallida; en ausencia de Fallido, **Bloqueado** si al menos una evidencia está bloqueada; **Aprobado** únicamente si hay evidencia y todas están Aprobadas y Confirmadas; en los demás casos queda **Pendiente**. Los casos sin evidencia están pendientes. Al volver de Evidencias al laboratorio, la vista consulta de nuevo estos estados.
+- El resumen de ejecución del laboratorio incluye los seis indicadores de casos (totales, ejecutados, pasados, fallidos, bloqueados y pendientes) en una sola fila; en pantallas angostas se desplaza horizontalmente.
 - El resultado de una ejecución puede diferir del estado de revisión de una evidencia. Mantén ambos conceptos separados.
 - En el Dashboard, el proyecto abarca todos sus laboratorios; al elegir laboratorio se acota a ese ID. Las tarjetas de resumen sirven como navegación a detalle cuando no hay filtros; con filtros aplicados son indicadores.
 - Los filtros de fechas del Dashboard aplican a evidencias. Los pendientes de resultado son casos de matriz con cero evidencias.
-- En el Dashboard, los administradores ven análisis por Función de negocio: casos fallidos, aprobados y pendientes, además de tasa de fallos por casos ejecutados. Estos conteos siguen el estado actual de matriz; los filtros de proyecto y laboratorio se aplican, pero el rango de fechas de evidencia no cambia esos estados. Cada caso de matriz cuenta una vez.
+- En el Dashboard, los administradores ven análisis por Función de negocio: casos fallidos, aprobados, bloqueados y pendientes, además de tasa de fallos por casos ejecutados. Las tarjetas Casos con evidencia, En revisión, Aprobadas, Fallidas, Bloqueadas y Pendientes de resultado filtran también este análisis. Estos conteos siguen el estado actual de matriz; los filtros de proyecto y laboratorio se aplican, pero el rango de fechas de evidencia no cambia esos estados. Cada caso de matriz cuenta una vez.
 - El flujo de Evidencias general permite seleccionar el contexto. Desde el detalle de una matriz, la nueva evidencia hereda proyecto, laboratorio y caso.
 
 ## Flujos principales
 
 ### Evidencias
 
-La bandeja permite buscar por caso, variante, nombre de evidencia y campos del documento, además de filtros avanzados. Las fotos, adjuntos y datos sensibles deben seguir el control de acceso y el cifrado del backend; no expongas rutas públicas directas a archivos.
+La bandeja permite buscar por caso, variante, nombre de evidencia y campos del documento, además de filtros avanzados. Una evidencia web admite hasta cinco imágenes: conserva una imagen principal y almacena las adicionales en `qa_evidence_images`. En el editor web se pueden seleccionar varias fotos o pegar capturas desde el portapapeles con Ctrl+V/Cmd+V. Las imágenes adicionales se cifran y se sirven por rutas autenticadas, se incluyen en Word según la configuración de privacidad y se adjuntan a Jira; si se agregan tras una sincronización, la acción **Actualizar Jira** vuelve a quedar disponible. Las fotos, adjuntos y datos sensibles deben seguir el control de acceso y el cifrado del backend; no expongas rutas públicas directas a archivos.
 
 ### Plantillas OCR
 
@@ -56,7 +59,7 @@ La bandeja permite buscar por caso, variante, nombre de evidencia y campos del d
 - Las APIs deben filtrar por team los proyectos, laboratorios, casos, evidencias y adjuntos, dashboard, pruebas no funcionales y reportes. No basta con ocultar proyectos en la interfaz.
 - La presencia online es efímera y se mantiene en memoria; una sesión se considera activa durante la ventana de actividad definida por backend. El contador del menú y la columna online/offline para administradores reutilizan esa presencia.
 - El log en vivo de aplicación es opt-in desde Auditoría y debe apagarse al salir de esa vista. Las métricas de DB no deben ejecutar consultas pesadas por cada fila de auditoría.
-- La integración Jira crea una única tarea estándar por caso de matriz, asignada a la cuenta autenticada por `TOKEN_JIRA`/`JIRA_EMAIL` (el `accountId` se resuelve con `/myself`); el campo URL del ticket en el caso es de solo lectura y refleja la tarea creada. Envía las imágenes originales y archivos actuales del caso y permite reintentar errores sin duplicar issues. Cada laboratorio guarda su propia URL de proyecto o tablero Jira; EviTest extrae la clave del proyecto de esa URL, y varios laboratorios pueden usar la misma clave. El ID del tablero no se necesita al crear una tarea. Jira Cloud se configura en el backend con `TOKEN_JIRA`, `JIRA_EMAIL` y `JIRA_SITE_URL`. Los tokens con alcance requieren `read:jira-user`, `read:jira-work` y `write:jira-work`.
+- La integración Jira crea una única tarea estándar por caso de matriz, asignada a la cuenta autenticada por `TOKEN_JIRA`/`JIRA_EMAIL` (el `accountId` se resuelve con `/myself`); el campo URL del ticket en el caso es de solo lectura y refleja la tarea creada. Envía las imágenes originales y archivos del caso. Después del primer envío, las evidencias nuevas reactivan **Actualizar Jira**, que conserva el mismo ticket, actualiza la descripción del caso y adjunta únicamente las evidencias nuevas; los fallos se pueden reintentar sin duplicar issues ni adjuntos. Cada laboratorio guarda su propia URL de proyecto o tablero Jira; EviTest extrae la clave del proyecto de esa URL, y varios laboratorios pueden usar la misma clave. El ID del tablero no se necesita al crear una tarea. Jira Cloud se configura en el backend con `TOKEN_JIRA`, `JIRA_EMAIL` y `JIRA_SITE_URL`. Los tokens con alcance requieren `read:jira-user`, `read:jira-work` y `write:jira-work`.
 
 ### Cliente iOS
 
@@ -98,6 +101,7 @@ Comandos definidos actualmente:
 ```sh
 npm run check
 npm test
+npm run test:api
 npm run test:functional
 ```
 

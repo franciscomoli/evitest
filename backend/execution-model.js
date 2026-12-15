@@ -23,7 +23,7 @@ export async function resolveExecution(db, item, matrixCaseId) {
       JOIN qa_functional_labs l ON l.id=c.lab_id WHERE c.id=?`, [matrixCaseId])
     if (!reference) return null
     const project = await lockProject(db, reference.projectId)
-    const [[matrix]] = await db.execute(`SELECT l.id AS labId,l.cycle,c.case_id AS caseId,c.variant
+    const [[matrix]] = await db.execute(`SELECT l.id AS labId,l.cycle,c.case_id AS caseId
       FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
       WHERE c.id=? AND l.project_id=? FOR UPDATE`, [matrixCaseId, project.id])
     if (!matrix) return null

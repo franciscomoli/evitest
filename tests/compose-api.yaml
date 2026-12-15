@@ -1,0 +1,51 @@
+x-api-build: &api-build
+  context: ..
+  dockerfile: deploy/api.Dockerfile
+
+services:
+  db:
+    image: ${TEST_DB_IMAGE:-mysql:8.4}
+    environment:
+      MYSQL_DATABASE: evitest_api_stage
+      MYSQL_USER: evitest_api
+      MYSQL_PASSWORD: ${API_STAGE_DB_PASSWORD:?API_STAGE_DB_PASSWORD es requerido}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, '"$$(command -v mariadb || command -v mysql)" -h 127.0.0.1 -u "$$MYSQL_USER" -p"$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null 2>&1']
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  api:
+    build: *api-build
+    environment:
+      DB_HOST: db
+      DB_NAME: evitest_api_stage
+      DB_USER: evitest_api
+      DB_PASSWORD: ${API_STAGE_DB_PASSWORD:?API_STAGE_DB_PASSWORD es requerido}
+      DATA_KEY: ${API_STAGE_DATA_KEY:?API_STAGE_DATA_KEY es requerido}
+      ADMIN_EMAIL: ${API_STAGE_ADMIN_EMAIL:?API_STAGE_ADMIN_EMAIL es requerido}
+      ADMIN_PASSWORD: ${API_STAGE_ADMIN_PASSWORD:?API_STAGE_ADMIN_PASSWORD es requerido}
+      DEMO_MODE: "0"
+      PUBLIC_ORIGIN: http://api:8787
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  api-tests:
+    build: *api-build
+    environment:
+      TEST_ORIGIN: http://api:8787
+      TEST_ADMIN_EMAIL: ${API_STAGE_ADMIN_EMAIL:?API_STAGE_ADMIN_EMAIL es requerido}
+      TEST_ADMIN_PASSWORD: ${API_STAGE_ADMIN_PASSWORD:?API_STAGE_ADMIN_PASSWORD es requerido}
+    volumes:
+      - .:/app/tests:ro
+    command: [node, --test, tests/api-workflows.test.mjs]
+    depends_on:
+      api:
+        condition: service_healthy

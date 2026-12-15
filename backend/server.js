@@ -231,6 +231,30 @@ async function insertEvidence(db, id, user, data, original, adjusted, mime, matr
   await refreshExecutionResult(db, executionId)
 }
 
+async function prepareEvidenceImages(files = []) {
+  if (files.length > 4) fail(400, 'Una evidencia puede tener hasta 5 imágenes en total.')
+  const images = []
+  for (const file of files) {
+    if (file.size > 8 * 1024 * 1024) fail(413, 'Cada imagen adicional debe pesar hasta 8 MB.')
+    const prepared = await prepare(file.buffer)
+    images.push({ id: randomUUID(), original: file.buffer, adjusted: prepared.jpeg, mime: prepared.mime })
+  }
+  return images
+}
+
+async function saveEvidenceImages(db, evidenceId, images, masks = []) {
+  if (!images.length) return
+  const [[position]] = await db.execute('SELECT COALESCE(MAX(position),0) AS lastPosition FROM qa_evidence_images WHERE evidence_id=? FOR UPDATE', [evidenceId])
+  for (const [index, image] of images.entries()) {
+    const imageMasks = Array.isArray(masks[index]) ? masks[index] : []
+    await db.execute(`INSERT INTO qa_evidence_images
+      (id,evidence_id,position,original,adjusted,mime,masks) VALUES (?,?,?,?,?,?,?)`,
+    [image.id, evidenceId, Number(position.lastPosition) + index + 1,
+      seal(image.original, image.id + ':original'), seal(image.adjusted, image.id + ':adjusted'), image.mime,
+      seal(JSON.stringify(imageMasks), image.id + ':masks')])
+  }
+}
+
 const publicFields = `id,payload,created,revision,execution_id,project,cycle,
   (SELECT matrix_case_id FROM qa_executions WHERE qa_executions.id=qa_evidence.execution_id) AS matrixCaseId`
 async function evidence(id, columns = publicFields) {
@@ -353,11 +377,11 @@ app.use((req, res, next) => {
   next()
 })
 app.use(express.json({ limit: '64kb' }))
-const uploadLimits = { fileSize: 14 * 1024 * 1024, files: 3, fields: 1, fieldSize: 36_000 }
+const uploadLimits = { fileSize: 14 * 1024 * 1024, files: 7, fields: 1, fieldSize: 36_000 }
 const upload = multer({ limits: uploadLimits })
 const ocrUpload = multer({ limits: { ...uploadLimits, files: 1, fields: 2 } }).single('adjusted')
 const pictures = upload.fields([{ name: 'original', maxCount: 1 }, { name: 'adjusted', maxCount: 1 },
-  { name: 'attachment', maxCount: 1 }])
+  { name: 'attachment', maxCount: 1 }, { name: 'extraImages', maxCount: 4 }])
 const maxMatrixImages = 5
 const matrixImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMatrixImages, fields: 1, fieldSize: 36_000 } })
   .array('images', maxMatrixImages)
@@ -904,20 +928,31 @@ app.get('/api/dashboard', async (req, res) => {
         WHERE x.matrix_case_id=c.id) THEN 1 END) AS pendingCases
     FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
     ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}`, matrixParams)
+  const businessFunctionMetricConditions = {
+    cases: 'r.evidenceCount>0',
+    inReview: 'r.inReview=1',
+    approved: "r.outcome='Aprobado'",
+    failed: "r.outcome='Fallido'",
+    blocked: "r.outcome='Bloqueado'",
+    pendingCases: 'r.evidenceCount=0'
+  }
+  const businessFunctionPredicates = [...matrixScope,
+    ...(businessFunctionMetricConditions[metric] ? [businessFunctionMetricConditions[metric]] : [])]
   const businessFunctions = req.user.role === 'admin'
     ? (await pool.execute(`${matrixCaseResults()}
       SELECT COALESCE(NULLIF(TRIM(c.business_function),''),'Sin función de negocio') AS businessFunction,
         COUNT(*) AS totalCases,
         SUM(r.outcome='Fallido') AS failedCases,
         SUM(r.outcome='Aprobado') AS approvedCases,
+        SUM(r.outcome='Bloqueado') AS blockedCases,
         SUM(r.outcome='Pendiente') AS pendingCases
       FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
       JOIN qa_functional_labs l ON l.id=r.lab_id
-      ${matrixScope.length ? 'WHERE ' + matrixScope.join(' AND ') : ''}
+      ${businessFunctionPredicates.length ? 'WHERE ' + businessFunctionPredicates.join(' AND ') : ''}
       GROUP BY COALESCE(NULLIF(TRIM(c.business_function),''),'Sin función de negocio')
       ORDER BY failedCases DESC,totalCases DESC,businessFunction`, matrixParams))[0].map(row => ({
       ...row, totalCases: Number(row.totalCases), failedCases: Number(row.failedCases),
-      approvedCases: Number(row.approvedCases), pendingCases: Number(row.pendingCases)
+      approvedCases: Number(row.approvedCases), blockedCases: Number(row.blockedCases), pendingCases: Number(row.pendingCases)
     }))
     : undefined
   const grouped = `SELECT e.project,e.cycle,e.case_id AS caseId,e.variant,MAX(c.name) AS name,
@@ -1077,9 +1112,42 @@ async function hasMatrixEvidence(db, caseId) {
   return Boolean(row)
 }
 
+async function changeMatrixCaseEvidenceVariant(db, caseId, variant) {
+  const [executions] = await db.execute(`SELECT id,project_id AS projectId,cycle,case_code AS caseId,execution_code AS execution
+    FROM qa_executions WHERE matrix_case_id=? ORDER BY execution_code,id FOR UPDATE`, [caseId])
+  if (!executions.length) return
+  const executionIds = executions.map(execution => execution.id)
+  const [evidences] = await db.execute(`SELECT id,payload FROM qa_evidence
+    WHERE execution_id IN (${executionIds.map(() => '?').join(',')}) FOR UPDATE`, executionIds)
+  for (const row of evidences) {
+    const payload = JSON.parse(open(row.payload, row.id + ':payload'))
+    payload.variant = variant
+    await db.execute('UPDATE qa_evidence SET payload=?,variant=?,revision=revision+1 WHERE id=?',
+      [seal(JSON.stringify(payload), row.id + ':payload'), variant, row.id])
+  }
+
+  const grouped = Map.groupBy(executions, execution => execution.execution)
+  for (const [executionCode, rows] of grouped) {
+    const first = rows[0]
+    const [[existing]] = await db.execute(`SELECT id FROM qa_executions WHERE project_id=? AND cycle=? AND case_code=?
+      AND variant=? AND execution_code=? FOR UPDATE`, [first.projectId, first.cycle, first.caseId, variant, executionCode])
+    const survivorId = existing?.id ?? first.id
+    if (existing) await db.execute('UPDATE qa_executions SET matrix_case_id=? WHERE id=?', [caseId, survivorId])
+    else await db.execute('UPDATE qa_executions SET variant=?,matrix_case_id=? WHERE id=?', [variant, caseId, survivorId])
+    const duplicateIds = rows.filter(row => row.id !== survivorId).map(row => row.id)
+    if (duplicateIds.length) {
+      await db.execute(`UPDATE qa_evidence SET execution_id=? WHERE execution_id IN (${duplicateIds.map(() => '?').join(',')})`,
+        [survivorId, ...duplicateIds])
+      await db.execute(`DELETE FROM qa_executions WHERE id IN (${duplicateIds.map(() => '?').join(',')})`, duplicateIds)
+    }
+    await refreshExecutionResult(db, survivorId)
+  }
+}
+
 const matrixCaseResults = (singleLab = false) => `WITH case_results AS (
-    SELECT c.lab_id,c.id,COUNT(e.id) AS evidenceCount,
+    SELECT c.lab_id,c.id,COUNT(e.id) AS evidenceCount,MAX(e.status='Pendiente') AS inReview,
       CASE WHEN COUNT(CASE WHEN e.result='Fallido' THEN 1 END)>0 THEN 'Fallido'
+        WHEN COUNT(CASE WHEN e.result='Bloqueado' THEN 1 END)>0 THEN 'Bloqueado'
         WHEN COUNT(e.id)>0 AND COUNT(e.id)=COUNT(CASE
           WHEN e.result='Aprobado' AND e.status='Confirmada' THEN 1 END) THEN 'Aprobado'
         ELSE 'Pendiente' END AS outcome
@@ -1130,6 +1198,10 @@ function jiraEvidenceFiles(evidences, testCase) {
       const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[evidence.mime] || 'bin'
       files.push({ name: `EviTest-${prefix}-${suffix}-original.${extension}`, mime: evidence.mime, bytes: evidence.image })
     }
+    for (const [index, image] of evidence.extraImages.entries()) {
+      const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[image.mime] || 'bin'
+      files.push({ name: `EviTest-${prefix}-${suffix}-foto-${index + 2}.${extension}`, mime: image.mime, bytes: image.bytes })
+    }
     if (evidence.attachment) files.push({ name: `EviTest-${prefix}-${suffix}-${jiraSafeSegment(evidence.attachment.name)}`,
       mime: evidence.attachment.mime, bytes: evidence.attachment.bytes })
   }
@@ -1142,17 +1214,31 @@ async function loadJiraCaseData(db, lab, caseId) {
     FROM qa_functional_cases WHERE id=? AND lab_id=?`, [caseId, lab.id])
   if (!testCase) fail(404, 'Caso no encontrado.')
   const [rows] = await db.execute(`SELECT e.id,e.payload,e.original,e.mime,e.created,e.document_date AS documentDate,
-      ea.file_name AS fileName,ea.mime_type AS attachmentMime,ea.content AS attachmentContent
+      ea.file_name AS fileName,ea.mime_type AS attachmentMime,ea.content AS attachmentContent,
+      synced.evidence_id AS jiraSyncedEvidenceId
     FROM qa_evidence e JOIN qa_executions x ON x.id=e.execution_id
     LEFT JOIN qa_evidence_attachments ea ON ea.evidence_id=e.id
-    WHERE x.matrix_case_id=? ORDER BY e.created,e.id`, [caseId])
+    LEFT JOIN qa_case_jira_evidence_sync synced ON synced.case_id=? AND synced.evidence_id=e.id
+    WHERE x.matrix_case_id=? ORDER BY e.created,e.id`, [caseId, caseId])
+  const imageIds = rows.map(row => row.id)
+  const [extraRows] = imageIds.length ? await db.execute(`SELECT id,evidence_id AS evidenceId,position,mime,original
+    FROM qa_evidence_images WHERE evidence_id IN (${imageIds.map(() => '?').join(',')}) ORDER BY evidence_id,position`, imageIds) : [[]]
+  const extraByEvidence = new Map()
+  for (const image of extraRows) {
+    const list = extraByEvidence.get(image.evidenceId) ?? []
+    list.push({ id: image.id, position: Number(image.position), mime: image.mime,
+      bytes: open(image.original, image.id + ':original') })
+    extraByEvidence.set(image.evidenceId, list)
+  }
   const evidences = rows.map(row => {
     const data = JSON.parse(open(row.payload, row.id + ':payload'))
     const date = data.date || (row.documentDate ? String(row.documentDate).slice(0, 10) : '')
     return { id: row.id, created: row.created ? new Date(row.created).toISOString() : '', date, data,
       mime: row.mime, image: row.original ? open(row.original, row.id + ':original') : null,
       attachment: row.attachmentContent ? { name: row.fileName, mime: row.attachmentMime,
-        bytes: open(row.attachmentContent, row.id + ':attachment') } : null }
+        bytes: open(row.attachmentContent, row.id + ':attachment') } : null,
+      extraImages: extraByEvidence.get(row.id) ?? [],
+      jiraSynced: Boolean(row.jiraSyncedEvidenceId) }
   })
   return { testCase, evidences }
 }
@@ -1164,8 +1250,14 @@ async function reserveJiraCase(caseId) {
     const [[sync]] = await db.execute(`SELECT status,issue_id AS issueId,issue_key AS issueKey,url,
       updated < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE) AS stale
       FROM qa_case_jira_sync WHERE case_id=? FOR UPDATE`, [caseId])
-    if (sync?.status === 'sent') return { alreadySent: true, ...sync }
     if (sync?.status === 'sending' && !sync.stale) fail(409, 'El envío a Jira ya está en curso.')
+    if (sync?.status === 'sent') {
+      const [[pending]] = await db.execute(`SELECT COUNT(*) AS total FROM qa_executions x
+        JOIN qa_evidence e ON e.execution_id=x.id
+        LEFT JOIN qa_case_jira_evidence_sync synced ON synced.case_id=? AND synced.evidence_id=e.id
+        WHERE x.matrix_case_id=? AND synced.evidence_id IS NULL`, [caseId, caseId])
+      if (Number(pending.total) === 0) return { alreadySent: true, ...sync }
+    }
     await db.execute(`INSERT INTO qa_case_jira_sync (case_id,status,error_message) VALUES (?,'sending',NULL)
       ON DUPLICATE KEY UPDATE status='sending',error_message=NULL`, [caseId])
     return sync ? { ...sync, alreadySent: false } : { alreadySent: false }
@@ -1196,12 +1288,14 @@ app.get('/api/functional-labs', async (req, res) => {
     SELECT lab_id, COUNT(*) AS caseCount,
       COUNT(CASE WHEN outcome='Aprobado' THEN 1 END) AS approvedCount,
       COUNT(CASE WHEN outcome='Fallido' THEN 1 END) AS failedCount,
+      COUNT(CASE WHEN outcome='Bloqueado' THEN 1 END) AS blockedCount,
       COUNT(CASE WHEN outcome='Pendiente' THEN 1 END) AS pendingCount
     FROM case_results GROUP BY lab_id
   )
   SELECT l.id,l.project,l.project_id AS projectId,l.cycle,l.allure_url AS allureUrl,l.created,j.url AS jiraProjectUrl,
     COALESCE(p.caseCount,0) AS caseCount, COALESCE(p.approvedCount,0) AS approvedCount,
-    COALESCE(p.failedCount,0) AS failedCount, COALESCE(p.pendingCount,0) AS pendingCount
+    COALESCE(p.failedCount,0) AS failedCount, COALESCE(p.blockedCount,0) AS blockedCount,
+    COALESCE(p.pendingCount,0) AS pendingCount
   FROM qa_functional_labs l
   LEFT JOIN qa_functional_lab_jira j ON j.lab_id=l.id
   LEFT JOIN lab_progress p ON p.lab_id=l.id
@@ -1216,7 +1310,10 @@ app.get('/api/functional-labs/:id', labAccess, async (req, res) => {
     SELECT c.id,c.case_id AS caseId,c.variant,c.name,c.steps,c.expected,
       c.business_function AS businessFunction,c.email_template AS emailTemplate,c.channel,
       s.url AS jiraTicketUrl,s.issue_key AS jiraIssueKey,s.url AS jiraIssueUrl,
-      s.status AS jiraSyncStatus,s.error_message AS jiraSyncError,r.evidenceCount,r.outcome
+      s.status AS jiraSyncStatus,s.error_message AS jiraSyncError,r.evidenceCount,r.outcome,
+      (SELECT COUNT(*) FROM qa_executions pending_x JOIN qa_evidence pending_e ON pending_e.execution_id=pending_x.id
+        LEFT JOIN qa_case_jira_evidence_sync synced ON synced.case_id=c.id AND synced.evidence_id=pending_e.id
+        WHERE pending_x.matrix_case_id=c.id AND synced.evidence_id IS NULL) AS jiraPendingEvidenceCount
     FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
     LEFT JOIN qa_case_jira_sync s ON s.case_id=c.id
     ORDER BY c.case_id,c.variant`, [lab.id])
@@ -1240,8 +1337,10 @@ app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (re
     : null
   let issueUrl = reserved.url || null
   let jiraProject = null
+  let issueCreated = false
   try {
     const { testCase, evidences } = await loadJiraCaseData(pool, lab, caseId)
+    const pendingEvidences = evidences.filter(evidence => !evidence.jiraSynced)
     if (!remoteIssue) {
       try { jiraProject = await jira.project(projectKey) } catch (error) {
         if (error.status === 404) {
@@ -1266,19 +1365,32 @@ app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (re
       })
       if (!created?.key || !created?.id) throw new Error('Jira no devolvió la clave de la tarea creada.')
       remoteIssue = { id: String(created.id), key: String(created.key) }
+      issueCreated = true
     }
     issueUrl = jira.site + '/browse/' + encodeURIComponent(remoteIssue.key)
     await jiraCaseStatus(caseId, 'sending', { ...remoteIssue, url: issueUrl })
+    if (!issueCreated) await jira.updateIssue(remoteIssue.key, {
+      description: jiraDescription(testCase, lab, evidences)
+    })
     const present = new Set((await jira.issueAttachments(remoteIssue.key)).map(item => item.filename))
-    const files = jiraEvidenceFiles(evidences, { caseId: testCase.caseId })
+    const files = jiraEvidenceFiles(pendingEvidences, { caseId: testCase.caseId })
     for (const file of files) {
       if (present.has(file.name)) continue
       await jira.uploadAttachment(remoteIssue.key, file.name, file.bytes, file.mime)
+      present.add(file.name)
     }
+    await transaction(async db => {
+      for (const evidence of pendingEvidences) {
+        await db.execute(`INSERT IGNORE INTO qa_case_jira_evidence_sync (case_id,evidence_id) VALUES (?,?)`,
+          [caseId, evidence.id])
+      }
+    })
     await jiraCaseStatus(caseId, 'sent', { ...remoteIssue, url: issueUrl })
-    await audit(pool, req.user.id, 'functional.case.jira.create', caseId)
+    await audit(pool, req.user.id, issueCreated ? 'functional.case.jira.create' : 'functional.case.jira.update', caseId)
     res.json({ status: 'sent', issueKey: remoteIssue.key, url: issueUrl,
-      message: `Jira creó la tarea ${remoteIssue.key} y recibió las evidencias del caso.` })
+      action: issueCreated ? 'created' : 'updated', evidenceCount: pendingEvidences.length,
+      message: issueCreated ? `Jira creó la tarea ${remoteIssue.key} y recibió las evidencias del caso.`
+        : `Jira actualizó la tarea ${remoteIssue.key} con ${pendingEvidences.length} evidencia(s) nueva(s).` })
   } catch (error) {
     const detail = String(error.message || 'Jira rechazó la solicitud.')
     const message = /default assignee.*assignable|unassigned work items are turned off|user.*cannot be assigned|assignee.*not assignable/i.test(detail)
@@ -1410,12 +1522,16 @@ app.put('/api/functional-labs/:id/cases/:case', edit, labAccess, async (req, res
     const nextBusinessFunction = businessFunction === undefined ? item.businessFunction : matrixText(businessFunction, 'Función de negocio', 160)
     const nextEmailTemplate = emailTemplate === undefined ? item.emailTemplate : matrixText(emailTemplate, 'Template de correo', 160)
     const nextChannel = channel === undefined ? item.channel : matrixText(channel, 'Canal', 120)
-    if ((nextCase !== item.caseId || nextVariant !== item.variant) && await hasMatrixEvidence(db, id)) {
-      fail(409, 'El ID de caso y la variante identifican las evidencias vinculadas.')
+    if (nextCase !== item.caseId && await hasMatrixEvidence(db, id)) {
+      fail(409, 'El ID de caso identifica las evidencias vinculadas y no se puede cambiar mientras tenga evidencias.')
+    }
+    if (nextCase === item.caseId && nextVariant !== item.variant) {
+      await changeMatrixCaseEvidenceVariant(db, id, nextVariant)
     }
     await db.execute(`UPDATE qa_functional_cases SET name=?,steps=?,expected=?,case_id=?,variant=?,
       business_function=?,email_template=?,channel=? WHERE id=? AND lab_id=?`,
     [...values, nextCase, nextVariant, nextBusinessFunction, nextEmailTemplate, nextChannel, id, lab.id])
+    if (nextVariant !== item.variant) await db.execute('DELETE FROM qa_case_jira_evidence_sync WHERE case_id=?', [id])
     await associateCase(db, lab, id, nextCase, nextVariant)
     await audit(db, req.user.id, 'functional.case.update', id)
   }, 'Ese caso y variante ya existen en el laboratorio.')
@@ -1762,11 +1878,16 @@ app.get('/api/evidences', async (req, res) => {
 app.get('/api/evidences/:id', async (req, res) => {
   await requireEvidenceAccess(req, req.params.id)
   const row = await evidence(req.params.id)
-  const [[image]] = await pool.execute('SELECT original IS NOT NULL AS hasImage FROM qa_evidence WHERE id=?', [row.id])
+  const [[image]] = await pool.execute(`SELECT original IS NOT NULL AS hasPrimaryImage, original IS NOT NULL OR EXISTS (
+    SELECT 1 FROM qa_evidence_images WHERE evidence_id=qa_evidence.id) AS hasImage
+    FROM qa_evidence WHERE id=?`, [row.id])
   const [[attachment]] = await pool.execute(`SELECT file_name AS fileName,mime_type AS mimeType,
     OCTET_LENGTH(content)-28 AS size FROM qa_evidence_attachments WHERE evidence_id=?`, [row.id])
+  const [images] = await pool.execute(`SELECT id,position,mime,masks FROM qa_evidence_images
+    WHERE evidence_id=? ORDER BY position`, [row.id])
   await audit(pool, req.user.id, 'evidence.view', row.id)
-  res.json({ ...unpack(row), hasImage: Boolean(image.hasImage), attachment: attachment ?? null })
+  res.json({ ...unpack(row), hasImage: Boolean(image.hasImage), hasPrimaryImage: Boolean(image.hasPrimaryImage), attachment: attachment ?? null,
+    images: images.map(item => ({ ...item, masks: JSON.parse(open(item.masks, item.id + ':masks')) })) })
 })
 
 app.get('/api/evidences/:id/image/:version', async (req, res) => {
@@ -1777,6 +1898,17 @@ app.get('/api/evidences/:id/image/:version', async (req, res) => {
   if (!row[version]) fail(404, 'Imagen no encontrada.')
   await audit(pool, req.user.id, 'evidence.image.' + version, row.id)
   res.type(version === 'original' ? row.mime : 'image/jpeg').send(open(row[version], row.id + ':' + version))
+})
+
+app.get('/api/evidences/:id/images/:imageId/:version', async (req, res) => {
+  const { id, imageId, version } = req.params
+  if (!uuid(imageId) || !['original', 'adjusted'].includes(version)) fail(404, 'Imagen no encontrada.')
+  await requireEvidenceAccess(req, id)
+  const [[row]] = await pool.execute(`SELECT id,mime,${version} AS content FROM qa_evidence_images
+    WHERE id=? AND evidence_id=?`, [imageId, id])
+  if (!row) fail(404, 'Imagen no encontrada.')
+  await audit(pool, req.user.id, 'evidence.image.' + version, id)
+  res.type(version === 'original' ? row.mime : 'image/jpeg').send(open(row.content, imageId + ':' + version))
 })
 
 app.get('/api/evidences/:id/attachment', async (req, res) => {
@@ -1793,8 +1925,9 @@ app.get('/api/evidences/:id/attachment', async (req, res) => {
 app.post('/api/evidences', edit, pictures, async (req, res) => {
   const { item, original, adjusted, matrixCaseId } = readUpload(req)
   const attachment = req.files?.attachment?.[0]
+  const extraImages = await prepareEvidenceImages(req.files?.extraImages)
   if (attachment) validateEvidenceAttachment(attachment)
-  if (!original && !attachment) fail(400, 'Adjunta una imagen o un archivo PDF/Word.')
+  if (!original && !extraImages.length && !attachment) fail(400, 'Adjunta una imagen o un archivo PDF/Word.')
   const source = original ? await prepare(original) : undefined
   const image = adjusted ? await prepare(adjusted) : source
   const id = randomUUID()
@@ -1806,6 +1939,7 @@ app.post('/api/evidences', edit, pictures, async (req, res) => {
       await requireProjectAccess(req, project.projectId, db)
     } else await requireProjectNameAccess(req, item.project, db)
     await insertEvidence(db, id, req.user.id, item, original, image?.jpeg, source?.mime, matrixCaseId)
+    await saveEvidenceImages(db, id, extraImages)
     await saveEvidenceAttachment(db, id, attachment)
     await audit(db, req.user.id, 'evidence.create.' + (original && attachment ? 'image_file' : original ? 'image' : 'file'), id)
     await notify(db, req.user.id, 'Evidencia guardada · ' + item.status)
@@ -1820,7 +1954,7 @@ function readEvidenceData(req) {
 function readUpload(req) {
   const body = readEvidenceData(req)
   return { item: normalize(body), revision: body.revision, matrixCaseId: body.matrixCaseId, original: req.files?.original?.[0]?.buffer,
-    adjusted: req.files?.adjusted?.[0]?.buffer }
+    adjusted: req.files?.adjusted?.[0]?.buffer, extraImages: req.files?.extraImages ?? [] }
 }
 
 function validateEvidenceAttachment(file) {
@@ -1853,6 +1987,7 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
   const { id } = req.params
   const { item, revision, original, adjusted, matrixCaseId } = readUpload(req)
   const attachment = req.files?.attachment?.[0]
+  const extraImages = await prepareEvidenceImages(req.files?.extraImages)
   if (attachment) validateEvidenceAttachment(attachment)
   if (original) fail(400, 'La imagen original se conserva al editar.')
   const alternatives = adjusted ? ',adjusted=?' : ''
@@ -1869,6 +2004,10 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
     const execution = await evidenceExecution(db, item, matrixCaseId)
     const [[previous]] = await db.execute('SELECT execution_id FROM qa_evidence WHERE id=? AND revision=? FOR UPDATE', [id, revision])
     if (!previous) fail(409, 'La evidencia cambió. Vuelve a abrirla antes de editar.')
+    const [[imageCount]] = await db.execute(`SELECT
+      (SELECT COUNT(*) FROM qa_evidence_images WHERE evidence_id=?)
+      + (SELECT original IS NOT NULL FROM qa_evidence WHERE id=?) AS total`, [id, id])
+    if (Number(imageCount.total) + extraImages.length > 5) fail(400, 'Una evidencia puede tener hasta 5 imágenes en total.')
     const executionId = execution.id
     const args = [seal(JSON.stringify(execution.item), id + ':payload'), ...indexValues(execution.item)]
     if (image) args.push(seal(image.jpeg, id + ':adjusted'))
@@ -1877,6 +2016,8 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
       + ',revision=revision+1 WHERE id=? AND revision=?', [executionId, ...args, id, revision])
     await refreshExecutionResult(db, executionId)
     if (previous.execution_id !== executionId) await refreshExecutionResult(db, previous.execution_id)
+    await saveEvidenceImages(db, id, extraImages)
+    if (extraImages.length) await db.execute('DELETE FROM qa_case_jira_evidence_sync WHERE evidence_id=?', [id])
     await saveEvidenceAttachment(db, id, attachment)
     if (attachment) await audit(db, req.user.id, 'evidence.attachment.upload', id)
     await audit(db, req.user.id, 'evidence.edit', id)
@@ -1950,11 +2091,22 @@ app.post('/api/reports', edit, async (req, res) => {
         JOIN qa_executions x ON x.id=e.execution_id WHERE e.id IN (${rowIds.map(() => '?').join(',')})`, rowIds)
       projectIds = projectRows.map(row => row.projectId)
       data = await makeReport(rows, format, group, origin.origin, async item => {
-        if (privacy === 'omit' || (privacy === 'masked' && !item.masks.length)) return null
+        if (privacy === 'omit') return []
         const row = await evidence(item.id, 'id,adjusted,revision')
         if (row.revision !== item.revision) fail(409, 'Cambió una evidencia. Vuelve a generar el reporte.')
-        if (!row.adjusted) return null
-        return exportImage(open(row.adjusted, row.id + ':adjusted'), item.masks)
+        const images = []
+        if (row.adjusted && (privacy === 'adjusted' || item.masks.length)) {
+          images.push(await exportImage(open(row.adjusted, row.id + ':adjusted'), item.masks))
+        }
+        const [extraImages] = await pool.execute(`SELECT id,adjusted,masks FROM qa_evidence_images
+          WHERE evidence_id=? ORDER BY position`, [item.id])
+        for (const image of extraImages) {
+          const masks = JSON.parse(open(image.masks, image.id + ':masks'))
+          if (privacy === 'adjusted' || masks.length) {
+            images.push(await exportImage(open(image.adjusted, image.id + ':adjusted'), masks))
+          }
+        }
+        return images
       })
     }
     if (data.length > 28 * 1024 * 1024) fail(413, 'El reporte es demasiado grande. Reduce la selección.')
@@ -2216,6 +2368,9 @@ app.use((error, req, res, _next) => {
   }
   if (error instanceof multer.MulterError && ['/api/mobile/evidences', '/api/functional-labs/:id/cases/:case/evidences'].includes(req.route?.path)) {
     return res.status(400).json({ error: 'Selecciona hasta ' + maxMatrixImages + ' imágenes de 8 MB cada una.' })
+  }
+  if (error instanceof multer.MulterError && ['/api/evidences', '/api/evidences/:id'].includes(req.route?.path)) {
+    return res.status(400).json({ error: 'Una evidencia puede tener hasta 5 imágenes de 8 MB cada una.' })
   }
   if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Revisa el tamaño y número de imágenes (14 MB por archivo).' })
   if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe un usuario con ese correo.' })

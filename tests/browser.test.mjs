@@ -130,18 +130,42 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#case-form button.primary')
   await shown('[data-case-upload]')
   assert.equal(await evaluate('return document.querySelector("[data-case-jira]").disabled'), false)
-  await click('[data-case-batch]')
-  const selectedImages = await evaluate(`const input = document.querySelector('#matrix-image-files');
+  const evidenceUpload = await evaluate(`const labs = await (await fetch('/api/functional-labs')).json();
+    const lab = labs.find(item => item.project === 'Proyecto del navegador' && item.cycle === 'Laboratorio del navegador');
+    const detail = await (await fetch('/api/functional-labs/' + lab.id)).json();
+    const item = detail.cases.find(testCase => testCase.caseId === 'TC-009');
     const canvas = document.createElement('canvas');
-    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), byte => byte.charCodeAt(0));
-    const transfer = new DataTransfer();
-    for (const name of ['primera.png', 'segunda.png']) transfer.items.add(new File([bytes], name, { type: 'image/png' }));
-    input.files = transfer.files;
-    input.dispatchEvent(new Event('change'));
-    return [input.multiple, input.files.length];`)
-  assert.deepEqual(selectedImages, [true, 2])
-  await click('#matrix-image-form button[value=Pendiente]')
-  await until(() => evaluate('return document.querySelector("[data-case-evidence]")?.textContent === "Ver 2"'), 'Las dos imágenes no aparecieron en el caso')
+    canvas.width = 2; canvas.height = 2;
+    canvas.getContext('2d').fillRect(0, 0, 2, 2);
+    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), value => value.charCodeAt(0));
+    const body = new FormData();
+    body.append('data', JSON.stringify({ name: item.name, type: 'Otro', execution: '1',
+      result: 'Pendiente', status: 'Pendiente', date: '2026-12-14', time: '12:00', project: lab.project,
+      cycle: lab.cycle, caseId: item.caseId, variant: item.variant, matrixCaseId: item.id }));
+    body.append('images', new Blob([bytes], { type: 'image/png' }), 'captura.png');
+    const response = await fetch('/api/functional-labs/' + lab.id + '/cases/' + item.id + '/evidences',
+      { method: 'POST', body });
+    return response.status;`)
+  assert.equal(evidenceUpload, 201)
+  await click('#back-labs')
+  await shown('#functional-search')
+  await evaluate(`const row = [...document.querySelectorAll('main tbody tr')]
+    .find(item => item.textContent.includes('Laboratorio del navegador'));
+    row?.querySelector('[data-lab]')?.click();`)
+  await heading('Laboratorio del navegador')
+  await until(() => evaluate(`const button = document.querySelector('[data-case-evidence]');
+    return button?.querySelector('span:first-child')?.textContent === 'Ver evidencias'
+      && button.querySelector('.evidence-view-count')?.textContent === '(1)';`),
+  'La evidencia creada no apareció en el caso')
+  await click('[data-case-edit]')
+  await shown('#case-form [name=variant]')
+  assert.deepEqual(await evaluate(`const field = document.querySelector('#case-form [name=variant]');
+    return [field.value, field.readOnly];`), ['', false])
+  await type('#case-form [name=variant]', 'P04-A')
+  await click('#case-form button.primary')
+  await until(() => evaluate(`return [...document.querySelectorAll('main tbody tr')].some(row =>
+    row.querySelector('[data-case-edit]') && row.textContent.includes('P04-A'));`),
+  'No se pudo cambiar la variante del caso que ya tiene evidencias')
   await shown('[data-matrix-filter="executed"]')
   await click('[data-matrix-filter="executed"]')
   await until(() => evaluate(`const rows = [...document.querySelectorAll('main tbody tr')];
@@ -150,16 +174,41 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('[data-case-evidence]')
   await heading('Evidencias')
   await shown('#back-to-lab')
+  await click('[data-open]')
+  await shown('#evidence-form [name=result]')
+  await click('#evidence-form [name=result] option[value="Bloqueado"]')
+  await click('#evidence-form button[value=Pendiente]')
+  await until(() => evaluate(`return [...document.querySelectorAll('#evidence-content tbody tr')]
+    .some(row => row.querySelector('[data-label="Resultado"]')?.textContent.trim() === 'Bloqueado');`),
+  'La evidencia no guardó el estado Bloqueado')
+  await click('#back-to-lab')
+  await heading('Laboratorio del navegador')
+  await until(() => evaluate(`const status = document.querySelector('[data-matrix-filter="Bloqueado"]');
+    const row = [...document.querySelectorAll('.functional-matrix tbody tr')].find(item => item.textContent.includes('Compra funcional'));
+    return status?.querySelector('strong')?.textContent === '1'
+      && row?.querySelector('[data-label="Estado"]')?.textContent.trim() === 'Bloqueado';`),
+  'La vista del laboratorio no reflejó el cambio de la evidencia a Bloqueado')
+  assert.equal(await evaluate(`const cards = [...document.querySelectorAll('.matrix-summary > .panel')];
+    return new Set(cards.map(card => Math.round(card.getBoundingClientRect().top))).size;`), 1,
+  'Los indicadores del laboratorio deben permanecer en una sola fila')
+  await click('[data-case-evidence]')
+  await heading('Evidencias')
+  await shown('#back-to-lab')
   await click('#clear-filters')
   await shown('#filters')
   const attachmentName = 'Descarga funcional ' + Date.now()
+  const matrixCaseId = await evaluate(`const labs = await (await fetch('/api/functional-labs')).json();
+    const lab = labs.find(item => item.project === 'Proyecto del navegador' && item.cycle === 'Laboratorio del navegador');
+    const detail = await (await fetch('/api/functional-labs/' + lab.id)).json();
+    return detail.cases.find(item => item.caseId === 'TC-009').id;`)
   const uploaded = await evaluate(`const data = { name: arguments[0], type: 'Boleta', project: 'Proyecto del navegador',
-      cycle: 'Laboratorio del navegador', caseId: 'TC-009', result: 'Aprobado', status: 'Pendiente' };
+      cycle: 'Laboratorio del navegador', caseId: 'TC-009', variant: 'P04-A', matrixCaseId: arguments[1],
+      result: 'Aprobado', status: 'Pendiente' };
     const form = new FormData();
     form.append('data', JSON.stringify(data));
     form.append('attachment', new File(['%PDF-1.7\\nprueba funcional\\n%%EOF'], 'evidencia.pdf', { type: 'application/pdf' }));
     const response = await fetch('/api/evidences', { method: 'POST', body: form });
-    return { status: response.status, body: await response.json() };`, attachmentName)
+    return { status: response.status, body: await response.json() };`, attachmentName, matrixCaseId)
   assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body))
   await click('#clear-filters')
   await until(() => evaluate('return [...document.querySelectorAll("a[data-evidence-download]")].some(link => link.href.endsWith(arguments[0] + "/attachment"))', uploaded.body.id),
@@ -199,7 +248,7 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
     return ['project', 'cycle', 'caseId', 'variant'].map(name => {
       const input = form.elements[name];
       return [input.value, input.readOnly];
-    });`), [['Proyecto del navegador', true], ['Laboratorio del navegador', true], ['TC-009', true], ['', true]])
+    });`), [['Proyecto del navegador', true], ['Laboratorio del navegador', true], ['TC-009', true], ['P04-A', false]])
   await click('#close-dialog')
   await click('#back-to-lab')
   await heading('Laboratorio del navegador')
@@ -218,8 +267,17 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   assert.equal(sentIssue.fields.assignee.accountId, 'jira-self-account')
   assert.ok(sentIssue.attachments.length >= 2, 'Jira recibió las imágenes adjuntas al caso')
   await click('[data-case-view]')
+  await shown('#case-view-evidence')
+  assert.equal(await evaluate('return document.querySelector("#case-view-evidence .evidence-view-count")?.textContent'), '(2)')
   assert.deepEqual(await evaluate(`const field = document.querySelector('#case-form [name=jiraTicketUrl]');
     return [field.value, field.readOnly];`), [jiraIssueLink, true])
+  await click('#case-view-evidence')
+  await heading('Evidencias')
+  await shown('#back-to-lab')
+  await click('#back-to-lab')
+  await heading('Laboratorio del navegador')
+  await click('[data-case-view]')
+  await shown('#case-view-evidence')
   await click('#close-dialog')
   await click('[data-case-upload]')
   await shown('#evidence-form')
@@ -308,7 +366,9 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#project-form button.primary')
   await until(() => evaluate('return document.querySelector("main").textContent.includes("Proyecto renombrado")'),
     'El proyecto no se renombró')
-  assert.equal(await evaluate('return document.querySelector("[data-case-evidence]").textContent'), 'Ver 3')
+  assert.deepEqual(await evaluate(`const button = document.querySelector('[data-case-evidence]');
+    return [button.querySelector('span:first-child')?.textContent, button.querySelector('.evidence-view-count')?.textContent];`),
+  ['Ver evidencias', '(2)'])
   await click('[data-view=dashboard]')
   await shown('#dashboard-filters')
   const dashboardLab = await evaluate(`const form = document.querySelector('#dashboard-filters');
@@ -550,7 +610,7 @@ test('el administrador cambia el estado de una plantilla desde el editor y gesti
   await shown('[data-view=evidences]')
 })
 
-test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas principales', async () => {
+test('las plantillas OCR, el idioma y los filtros de calidad del Dashboard funcionan en navegador', async () => {
   await webdriver(session + '/cookie', 'DELETE')
   await webdriver(session + '/url', 'POST', { url: origin })
   await login('admin@evitest.test', 'EvitestDemo2026!')
@@ -721,4 +781,72 @@ test('las plantillas OCR guardan sus mapeos y el idioma se aplica a las vistas p
   await click('[data-view=reports]')
   await heading('Reportes')
   assert.equal((await evaluate('return document.querySelector("main").innerText')).includes('Reporte por proyecto o laboratorio'), true)
+
+  const fixture = await evaluate(`const suffix = Date.now() + '-' + Math.random().toString(36).slice(2);
+    const teams = await (await fetch('/api/teams')).json();
+    const project = 'Dashboard navegador ' + suffix;
+    const cycle = 'Calidad por función ' + suffix;
+    const labResponse = await fetch('/api/functional-labs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, cycle, teamId: teams[0].id }) });
+    const lab = await labResponse.json();
+    if (!labResponse.ok) return { error: lab.error || labResponse.status };
+    const detail = await (await fetch('/api/functional-labs/' + lab.id)).json();
+    const canvas = document.createElement('canvas');
+    canvas.width = 2; canvas.height = 2; canvas.getContext('2d').fillRect(0, 0, 2, 2);
+    const image = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), value => value.charCodeAt(0));
+    const specs = [
+      { caseId: 'TC-BROWSER-APP', name: 'Aprobado', businessFunction: 'Ventas navegador', result: 'Aprobado', status: 'Confirmada' },
+      { caseId: 'TC-BROWSER-REV', name: 'En revisión', businessFunction: 'Ventas navegador', result: 'Aprobado', status: 'Pendiente' },
+      { caseId: 'TC-BROWSER-FAIL', name: 'Fallido', businessFunction: 'Operaciones navegador', result: 'Fallido', status: 'Confirmada' },
+      { caseId: 'TC-BROWSER-BLOCK', name: 'Bloqueado', businessFunction: 'Operaciones navegador', result: 'Bloqueado', status: 'Confirmada' },
+      { caseId: 'TC-BROWSER-EMPTY', name: 'Sin evidencia', businessFunction: 'Ventas navegador' }
+    ];
+    for (const spec of specs) {
+      const item = detail.cases.find(testCase => testCase.caseId === spec.caseId)
+        || await (async () => {
+          const response = await fetch('/api/functional-labs/' + lab.id + '/cases', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(spec) });
+          const created = await response.json();
+          if (!response.ok) throw new Error(created.error || 'No se pudo crear un caso de prueba.');
+          return { ...spec, id: created.id };
+        })();
+      if (!spec.result) continue;
+      const data = { name: spec.name, type: 'Otro', execution: '1', result: spec.result, status: spec.status,
+        date: '2026-12-14', time: '12:00', project, cycle, caseId: spec.caseId };
+      const body = new FormData();
+      body.append('data', JSON.stringify(data));
+      body.append('images', new Blob([image], { type: 'image/png' }), 'dashboard.png');
+      const response = await fetch('/api/functional-labs/' + lab.id + '/cases/' + item.id + '/evidences',
+        { method: 'POST', body });
+      if (!response.ok) throw new Error((await response.text()).slice(0, 300));
+    }
+    return { project, projectId: lab.projectId, cycle, sales: 'Ventas navegador', operations: 'Operaciones navegador' };`)
+  assert.equal(fixture.error, undefined, fixture.error)
+
+  await click('[data-view=dashboard]')
+  await heading('Dashboard')
+  async function checkQualityMetric(metric, expectedRows) {
+    await click('[data-metric="' + metric + '"]')
+    let actualRows
+    await until(async () => {
+      actualRows = await evaluate(`return [...document.querySelectorAll('.business-function-analytics tbody tr')].map(row =>
+        [row.cells[0].innerText.trim(), ...[...row.cells].slice(1, 6).map(cell => Number(cell.textContent.trim()) || 0)]);`)
+      return actualRows.length > 0
+    }, 'El indicador ' + metric + ' no actualizó la calidad por función')
+    actualRows.sort((left, right) => left[0].localeCompare(right[0]))
+    expectedRows.sort((left, right) => left[0].localeCompare(right[0]))
+    const fixtureRows = actualRows.filter(row => [fixture.sales, fixture.operations].includes(row[0]))
+    assert.deepEqual(fixtureRows, expectedRows, 'La tabla de calidad no aplicó el filtro ' + metric)
+    await click('#dashboard-clear-metric')
+    await until(() => evaluate('return !document.querySelector("#dashboard-clear-metric")'),
+      'No se pudo limpiar el filtro ' + metric)
+  }
+  await checkQualityMetric('cases', [
+    [fixture.operations, 1, 0, 1, 0, 1], [fixture.sales, 0, 1, 0, 1, 1]
+  ])
+  await checkQualityMetric('inReview', [[fixture.sales, 0, 0, 0, 1, 0]])
+  await checkQualityMetric('approved', [[fixture.sales, 0, 1, 0, 0, 1]])
+  await checkQualityMetric('failed', [[fixture.operations, 1, 0, 0, 0, 1]])
+  await checkQualityMetric('blocked', [[fixture.operations, 0, 0, 1, 0, 0]])
+  await checkQualityMetric('pendingCases', [[fixture.sales, 0, 0, 0, 1, 0]])
 })

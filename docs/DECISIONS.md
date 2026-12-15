@@ -12,14 +12,19 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 
 ## Estado de caso de matriz
 
+- La combinación ID de caso + variante es única dentro del laboratorio (`UNIQUE(lab_id, case_id, variant)`); el mismo ID puede existir en otro laboratorio. La variante del caso se puede editar aunque tenga evidencias: si no existe ya esa combinación en otro caso del laboratorio, el cambio se propaga a todas sus evidencias vinculadas y se consolidan ejecuciones con el mismo código. Las evidencias se pueden editar individualmente después; las nuevas heredan la variante actual del caso. El ID del caso sigue bloqueado cuando existen evidencias vinculadas. Fecha: 2026-12-14. Motivo: permitir corregir y asignar variantes a todo el historial vinculado sin romper su asociación.
 - Fallido: basta una evidencia Fallida.
+- Bloqueado: si no hay evidencias Fallidas, basta una evidencia Bloqueada.
 - Aprobado: existe al menos una evidencia y todas están Aprobadas y Confirmadas.
-- Pendiente: no hay evidencias o no se cumplen las condiciones anteriores.
+- Pendiente: no hay evidencias o no se cumplen las condiciones anteriores. Al cambiar el resultado de una evidencia, el laboratorio vuelve a calcular el estado del caso; la fila del caso y sus indicadores deben reflejarlo al volver desde Evidencias.
+- El resumen del laboratorio muestra Casos totales, Casos ejecutados, Pasados, Fallidos, Bloqueados y Pendientes en una sola fila; en pantallas angostas se conserva la fila y se permite desplazamiento horizontal.
+- Fecha: 2026-12-14. Motivo: mostrar Bloqueado como resultado agregado del caso y reflejarlo en el resumen de laboratorio.
 
 ## Evidencias y OCR
 
 - Los documentos y archivos se descargan pasando por una ruta autenticada.
 - El original de una foto se conserva al editarla; una imagen filtrada se guarda como versión ajustada.
+- Una evidencia web puede contener hasta cinco imágenes: una imagen principal compatible con el esquema existente y hasta cuatro fotos adicionales cifradas en `qa_evidence_images`. Se pueden seleccionar varias o pegar capturas desde el portapapeles; agregar fotos a una evidencia sincronizada reactiva la actualización del mismo ticket Jira. En los reportes Word las fotos adicionales respetan la misma selección de privacidad.
 - Los tipos de plantilla 1/2/3 representan extracción desde imagen, mapeo de texto OCR corregible y extracción por Regex.
 - Web e iOS comparten el OCR servido por backend para reducir diferencias entre resultados.
 
@@ -28,7 +33,7 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 - Proyecto seleccionado agrega todos sus laboratorios; laboratorio seleccionado restringe a ese laboratorio.
 - Los casos pendientes de resultado son aquellos sin evidencias.
 - Los indicadores del Dashboard hacen drill-down sin filtros; con filtros activos solo muestran métricas.
-- El análisis de calidad por Función de negocio está disponible solo para Administradores. Agrupa casos de matriz una sola vez por función y usa el estado actual de matriz (Fallido si alguna evidencia falla; Aprobado si todas están aprobadas y confirmadas; Pendiente en los demás casos). La tasa de fallos es fallidos / (fallidos + aprobados); pendientes quedan fuera del denominador. Los filtros de proyecto y laboratorio aplican; las fechas, que filtran evidencias, no modifican el estado actual de la matriz.
+- El análisis de calidad por Función de negocio está disponible solo para Administradores. Agrupa casos de matriz una sola vez por función y usa el estado actual de matriz (Fallido si alguna evidencia falla; en su ausencia, Bloqueado si alguna evidencia está bloqueada; Aprobado si todas están aprobadas y confirmadas; Pendiente en los demás casos). Las tarjetas Casos con evidencia, En revisión, Aprobadas, Fallidas, Bloqueadas y Pendientes de resultado filtran también este análisis. En revisión incluye casos con al menos una evidencia pendiente de revisión; Pendientes de resultado son casos sin evidencia. La tasa de fallos es fallidos / (fallidos + aprobados); pendientes y bloqueados quedan fuera del denominador. Los filtros de proyecto y laboratorio aplican; las fechas, que filtran evidencias, no modifican el estado actual de la matriz.
 - Reporte por proyecto/laboratorio resume ejecución y matriz por estado. Exportación desde Evidencias conserva el detalle de evidencias.
 
 ## Presencia online e idioma
@@ -53,3 +58,5 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 - El issue incluye el caso y las evidencias existentes: imágenes originales y archivos adjuntos. La URL mostrada en el caso es de solo lectura y se llena con la respuesta de Jira después de crear la tarea.
 - Cada caso usa un marcador único en Jira para recuperar una creación cuyo resultado de red se haya perdido y evitar duplicados. Un envío queda bloqueado cuando la tarea y sus adjuntos se sincronizan correctamente; los fallos dejan disponible el reintento.
 - Fecha: 2026-12-10. Motivo: enlazar casos y evidencias con Jira sin requerir QAlity Plus, asignar la tarea a la cuenta que crea la integración y determinar el destino por laboratorio.
+- Una sincronización exitosa registra qué evidencias llegaron al ticket. Las evidencias creadas después quedan pendientes y reactivan **Actualizar Jira**; esa acción conserva la misma tarea, actualiza su descripción con el estado actual del caso y adjunta solo las evidencias nuevas. Los reintentos omiten adjuntos que Jira ya recibió. La migración `015-jira-evidence-sync` marca como sincronizadas las evidencias que ya pertenecían a tareas con estado enviado.
+- Fecha: 2026-12-14. Motivo: permitir agregar evidencia a una tarea Jira existente sin crear tareas duplicadas.
