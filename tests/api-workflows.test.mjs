@@ -4,9 +4,11 @@ import { test } from 'node:test'
 import sharp from 'sharp'
 
 const origin = process.env.TEST_ORIGIN
+const jiraMockOrigin = process.env.JIRA_MOCK_ORIGIN
 const adminEmail = process.env.TEST_ADMIN_EMAIL
 const adminPassword = process.env.TEST_ADMIN_PASSWORD
-assert.ok(origin && adminEmail && adminPassword, 'El stage API debe proporcionar su origen y su administrador temporal.')
+assert.ok(origin && jiraMockOrigin && adminEmail && adminPassword,
+  'El stage API debe proporcionar su origen, Jira mock y su administrador temporal.')
 
 let cookie = ''
 let image
@@ -41,19 +43,19 @@ async function signIn() {
   assert.equal(profile.role, 'admin')
 }
 
-async function createLab(project, cycle) {
+async function createLab(project, cycle, jiraProjectUrl) {
   const teams = (await request('/teams')).payload
   assert.ok(teams.length, 'La migración no creó equipos para asignar el proyecto.')
   const { payload } = await request('/functional-labs', { method: 'POST', expected: 201,
-    data: { project, cycle, teamId: teams[0].id } })
+    data: { project, cycle, jiraProjectUrl, teamId: teams[0].id } })
   const lab = (await request('/functional-labs/' + payload.id)).payload
   return { ...lab, id: payload.id }
 }
 
-async function createCase(lab, { caseId, name, businessFunction }) {
+async function createCase(lab, { caseId, name, businessFunction, variant = '' }) {
   const { payload } = await request('/functional-labs/' + lab.id + '/cases', {
     method: 'POST', expected: 201,
-    data: { caseId, name, businessFunction, steps: 'Ejecutar flujo API', expected: 'Resultado registrado' }
+    data: { caseId, name, variant, businessFunction, steps: 'Ejecutar flujo API', expected: 'Resultado registrado' }
   })
   return payload.id
 }
@@ -108,6 +110,45 @@ test('login y flujo API: crea evidencia, laboratorio, caso y evidencia vinculada
   assert.equal(labDetails.cases[0].outcome, 'Bloqueado')
   const labs = (await request('/functional-labs')).payload
   assert.equal(Number(labs.find(item => item.id === lab.id).blockedCount), 1)
+})
+
+test('API Jira: caso aprobado se crea Realizado, incluye su variante y admite nuevas evidencias', async () => {
+  await fetch(jiraMockOrigin + '/__reset', { method: 'POST' })
+  const project = 'API Jira aprobado ' + randomUUID()
+  const cycle = 'Laboratorio API Jira ' + randomUUID()
+  const lab = await createLab(project, cycle, 'https://jira.example.test/projects/QA')
+  const caseId = await createCase(lab, {
+    caseId: 'TC-API-JIRA-APP', variant: 'S01', name: 'Caso aprobado API', businessFunction: 'Ventas API'
+  })
+  await addCaseEvidence(lab, caseId, { name: 'Captura inicial', result: 'Aprobado', status: 'Confirmada' })
+
+  const initialSend = (await request(`/functional-labs/${lab.id}/cases/${caseId}/jira`, {
+    method: 'POST', expected: 200, data: {}
+  })).payload
+  assert.equal(initialSend.jiraStatus, 'Realizado')
+  assert.equal(initialSend.evidenceCount, 1)
+  let jiraState = (await (await fetch(jiraMockOrigin + '/__state')).json())
+  assert.equal(jiraState.issues[0].fields.summary, '[EviTest] TC-API-JIRA-APP · S01 — Caso aprobado API')
+  assert.equal(jiraState.issues[0].status, 'Realizado')
+  assert.equal(jiraState.issues[0].attachments.length, 1)
+  assert.equal(jiraState.createCount, 1)
+  assert.equal(jiraState.transitionCount, 1)
+
+  await addCaseEvidence(lab, caseId, { name: 'Captura nueva', result: 'Aprobado', status: 'Confirmada' })
+  const linkedBeforeUpdate = (await request(`/functional-labs/${lab.id}`)).payload.cases[0]
+  assert.equal(linkedBeforeUpdate.jiraStatus, 'Realizado')
+  assert.equal(Number(linkedBeforeUpdate.jiraPendingEvidenceCount), 1)
+  const update = (await request(`/functional-labs/${lab.id}/cases/${caseId}/jira`, {
+    method: 'POST', expected: 200, data: {}
+  })).payload
+  assert.equal(update.action, 'updated')
+  assert.equal(update.jiraStatus, 'Realizado')
+  assert.equal(update.evidenceCount, 1)
+  jiraState = await (await fetch(jiraMockOrigin + '/__state')).json()
+  assert.equal(jiraState.createCount, 1)
+  assert.equal(jiraState.transitionCount, 1)
+  assert.equal(jiraState.issues[0].attachments.length, 2,
+    'La actualización adjunta la evidencia nueva sin recrear el ticket ni repetir la transición')
 })
 
 test('los seis filtros de Dashboard limitan la calidad por función de negocio', async () => {

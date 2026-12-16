@@ -17,6 +17,18 @@ services:
       interval: 2s
       timeout: 4s
       retries: 30
+  jira:
+    build: *api-build
+    environment:
+      PORT: 8788
+    volumes:
+      - .:/app/tests:ro
+    command: [node, tests/jira-mock.mjs]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8788/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
   api:
     build: *api-build
     environment:
@@ -27,10 +39,17 @@ services:
       DATA_KEY: ${API_STAGE_DATA_KEY:?API_STAGE_DATA_KEY es requerido}
       ADMIN_EMAIL: ${API_STAGE_ADMIN_EMAIL:?API_STAGE_ADMIN_EMAIL es requerido}
       ADMIN_PASSWORD: ${API_STAGE_ADMIN_PASSWORD:?API_STAGE_ADMIN_PASSWORD es requerido}
-      DEMO_MODE: "0"
+      DEMO_MODE: "1"
       PUBLIC_ORIGIN: http://api:8787
+      JIRA_SITE_URL: https://jira.example.test
+      JIRA_API_BASE_URL: http://jira:8788
+      JIRA_CLOUD_ID: api-test-cloud
+      JIRA_EMAIL: jira-owner@evitest.test
+      TOKEN_JIRA: api-stage-jira-token
     depends_on:
       db:
+        condition: service_healthy
+      jira:
         condition: service_healthy
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -41,6 +60,7 @@ services:
     build: *api-build
     environment:
       TEST_ORIGIN: http://api:8787
+      JIRA_MOCK_ORIGIN: http://jira:8788
       TEST_ADMIN_EMAIL: ${API_STAGE_ADMIN_EMAIL:?API_STAGE_ADMIN_EMAIL es requerido}
       TEST_ADMIN_PASSWORD: ${API_STAGE_ADMIN_PASSWORD:?API_STAGE_ADMIN_PASSWORD es requerido}
     volumes:
@@ -48,4 +68,6 @@ services:
     command: [node, --test, tests/api-workflows.test.mjs]
     depends_on:
       api:
+        condition: service_healthy
+      jira:
         condition: service_healthy

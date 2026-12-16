@@ -1247,27 +1247,39 @@ async function reserveJiraCase(caseId) {
   return transaction(async db => {
     const [[testCase]] = await db.execute('SELECT id FROM qa_functional_cases WHERE id=? FOR UPDATE', [caseId])
     if (!testCase) fail(404, 'Caso no encontrado.')
+    const [[result]] = await db.execute(`SELECT CASE
+      WHEN COUNT(CASE WHEN e.result='Fallido' THEN 1 END)>0 THEN 'Fallido'
+      WHEN COUNT(CASE WHEN e.result='Bloqueado' THEN 1 END)>0 THEN 'Bloqueado'
+      WHEN COUNT(e.id)>0 AND COUNT(e.id)=COUNT(CASE
+        WHEN e.result='Aprobado' AND e.status='Confirmada' THEN 1 END) THEN 'Aprobado'
+      ELSE 'Pendiente' END AS outcome
+      FROM qa_functional_cases c
+      LEFT JOIN qa_executions x ON x.matrix_case_id=c.id
+      LEFT JOIN qa_evidence e ON e.execution_id=x.id
+      WHERE c.id=? GROUP BY c.id`, [caseId])
+    const approved = result?.outcome === 'Aprobado'
     const [[sync]] = await db.execute(`SELECT status,issue_id AS issueId,issue_key AS issueKey,url,
-      updated < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE) AS stale
+      jira_status AS jiraStatus,updated < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 5 MINUTE) AS stale
       FROM qa_case_jira_sync WHERE case_id=? FOR UPDATE`, [caseId])
     if (sync?.status === 'sending' && !sync.stale) fail(409, 'El envío a Jira ya está en curso.')
+    const shouldMarkDone = approved && sync?.jiraStatus !== 'Realizado'
     if (sync?.status === 'sent') {
       const [[pending]] = await db.execute(`SELECT COUNT(*) AS total FROM qa_executions x
         JOIN qa_evidence e ON e.execution_id=x.id
         LEFT JOIN qa_case_jira_evidence_sync synced ON synced.case_id=? AND synced.evidence_id=e.id
         WHERE x.matrix_case_id=? AND synced.evidence_id IS NULL`, [caseId, caseId])
-      if (Number(pending.total) === 0) return { alreadySent: true, ...sync }
+      if (Number(pending.total) === 0 && !shouldMarkDone) return { alreadySent: true, ...sync }
     }
     await db.execute(`INSERT INTO qa_case_jira_sync (case_id,status,error_message) VALUES (?,'sending',NULL)
       ON DUPLICATE KEY UPDATE status='sending',error_message=NULL`, [caseId])
-    return sync ? { ...sync, alreadySent: false } : { alreadySent: false }
+    return sync ? { ...sync, alreadySent: false, shouldMarkDone } : { alreadySent: false, shouldMarkDone }
   })
 }
 
-async function jiraCaseStatus(caseId, status, issue = {}, message = null) {
+async function jiraCaseStatus(caseId, status, issue = {}, message = null, jiraStatus = null) {
   await pool.execute(`UPDATE qa_case_jira_sync SET status=?,issue_id=COALESCE(?,issue_id),
-    issue_key=COALESCE(?,issue_key),url=COALESCE(?,url),error_message=? WHERE case_id=?`,
-  [status, issue.id || null, issue.key || null, issue.url || null, message?.slice(0, 500) || null, caseId])
+    issue_key=COALESCE(?,issue_key),url=COALESCE(?,url),error_message=?,jira_status=COALESCE(?,jira_status) WHERE case_id=?`,
+  [status, issue.id || null, issue.key || null, issue.url || null, message?.slice(0, 500) || null, jiraStatus, caseId])
 }
 
 function jiraProjectForLab(lab) {
@@ -1310,7 +1322,7 @@ app.get('/api/functional-labs/:id', labAccess, async (req, res) => {
     SELECT c.id,c.case_id AS caseId,c.variant,c.name,c.steps,c.expected,
       c.business_function AS businessFunction,c.email_template AS emailTemplate,c.channel,
       s.url AS jiraTicketUrl,s.issue_key AS jiraIssueKey,s.url AS jiraIssueUrl,
-      s.status AS jiraSyncStatus,s.error_message AS jiraSyncError,r.evidenceCount,r.outcome,
+      s.status AS jiraSyncStatus,s.error_message AS jiraSyncError,s.jira_status AS jiraStatus,r.evidenceCount,r.outcome,
       (SELECT COUNT(*) FROM qa_executions pending_x JOIN qa_evidence pending_e ON pending_e.execution_id=pending_x.id
         LEFT JOIN qa_case_jira_evidence_sync synced ON synced.case_id=c.id AND synced.evidence_id=pending_e.id
         WHERE pending_x.matrix_case_id=c.id AND synced.evidence_id IS NULL) AS jiraPendingEvidenceCount
@@ -1329,6 +1341,7 @@ app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (re
   const reserved = await reserveJiraCase(caseId)
   if (reserved.alreadySent) {
     res.json({ status: 'sent', issueKey: reserved.issueKey, url: reserved.url,
+      jiraStatus: reserved.jiraStatus || null,
       message: `La tarea ${reserved.issueKey} ya está creada y vinculada desde este caso.` })
     return
   }
@@ -1385,12 +1398,15 @@ app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (re
           [caseId, evidence.id])
       }
     })
-    await jiraCaseStatus(caseId, 'sent', { ...remoteIssue, url: issueUrl })
+    const jiraStatus = reserved.shouldMarkDone ? await jira.transitionToRealizado(remoteIssue.key) : null
+    await jiraCaseStatus(caseId, 'sent', { ...remoteIssue, url: issueUrl }, null, jiraStatus)
     await audit(pool, req.user.id, issueCreated ? 'functional.case.jira.create' : 'functional.case.jira.update', caseId)
     res.json({ status: 'sent', issueKey: remoteIssue.key, url: issueUrl,
+      jiraStatus: jiraStatus || reserved.jiraStatus || null,
       action: issueCreated ? 'created' : 'updated', evidenceCount: pendingEvidences.length,
-      message: issueCreated ? `Jira creó la tarea ${remoteIssue.key} y recibió las evidencias del caso.`
-        : `Jira actualizó la tarea ${remoteIssue.key} con ${pendingEvidences.length} evidencia(s) nueva(s).` })
+      message: jiraStatus ? `Jira ${issueCreated ? 'creó' : 'actualizó'} la tarea ${remoteIssue.key}, recibió las evidencias y la dejó en estado ${jiraStatus}.`
+        : issueCreated ? `Jira creó la tarea ${remoteIssue.key} y recibió las evidencias del caso.`
+          : `Jira actualizó la tarea ${remoteIssue.key} con ${pendingEvidences.length} evidencia(s) nueva(s).` })
   } catch (error) {
     const detail = String(error.message || 'Jira rechazó la solicitud.')
     const message = /default assignee.*assignable|unassigned work items are turned off|user.*cannot be assigned|assignee.*not assignable/i.test(detail)

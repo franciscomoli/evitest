@@ -124,9 +124,9 @@ La migración `003-execution-labs` vincula las ejecuciones existentes con sus la
 
 ## Integración con Jira
 
-Configura en cada laboratorio la URL del proyecto o tablero Jira. Al pulsar **Enviar a Jira**, EviTest crea una tarea estándar para el caso y adjunta sus evidencias actuales. Si luego registras otra evidencia para ese caso, el botón **Actualizar Jira** vuelve a habilitarse. Al usarlo, EviTest conserva la tarea existente, actualiza la descripción del caso y agrega los archivos de las evidencias nuevas. Si el envío falla, puedes reintentarlo desde el mismo botón; no crea otra tarea ni duplica adjuntos que Jira ya recibió.
+Configura en cada laboratorio la URL del proyecto o tablero Jira. Al pulsar **Enviar a Jira**, EviTest crea una tarea estándar para el caso y adjunta sus evidencias actuales. Si el caso está **Aprobado**, EviTest aplica una transición disponible del flujo Jira al estado **Realizado**. Los casos ya vinculados que se aprueben después habilitan **Marcar Realizado en Jira**. Si luego registras otra evidencia para ese caso, el botón **Actualizar Jira** vuelve a habilitarse y conserva la tarea existente, actualiza la descripción del caso y agrega las evidencias nuevas. Si el envío o la transición falla, puedes reintentarlo desde el mismo botón; no crea otra tarea ni duplica adjuntos que Jira ya recibió.
 
-La migración `015-jira-evidence-sync` registra las evidencias sincronizadas y toma las evidencias existentes de las tareas ya enviadas como punto de partida. Para instalaciones con `DB_INIT=0`, ejecuta `node backend/migrate.js` antes de actualizar la API.
+Las migraciones `015-jira-evidence-sync` y `017-jira-completion-status` registran las evidencias sincronizadas y el estado Jira aplicado. Para instalaciones con `DB_INIT=0`, ejecuta `node backend/migrate.js` antes de actualizar la API.
 
 Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members view** o **transaction amount view** e ingresar un **Member ID** opcional con formato RUT o FIDO seguido de dígitos. El campo se guarda cifrado con los datos del documento.
 
@@ -227,10 +227,10 @@ Si ya tienes un servidor con HTTPS y MySQL, puedes usarlo. Para un piloto con My
 
 ## Pruebas automatizadas
 
-- `npm test` ejecuta las pruebas unitarias de extracción OCR, validación de imágenes, máscaras de privacidad y contenido de reportes. Requiere Node.js 24 y las dependencias instaladas con `npm ci`.
+- `npm test` ejecuta las pruebas unitarias de extracción OCR, validación de imágenes, máscaras de privacidad, contenido de reportes y transiciones Jira al estado **Realizado**. Requiere Node.js 24 y las dependencias instaladas con `npm ci`.
 - `npm run test:coverage` mide líneas, ramas y funciones de `backend/documents.js` durante las pruebas unitarias.
-- `npm run test:api` levanta una base temporal independiente y ejecuta los flujos HTTP de login, creación de evidencias, laboratorios, casos y evidencias vinculadas. También verifica los seis filtros del Dashboard aplicados a calidad por función de negocio. Genera credenciales de prueba aleatorias para cada ejecución y elimina los contenedores al terminar.
-- `npm run test:functional` comprueba la API con MySQL y Tesseract reales en Docker Compose. Cubre el OCR por recuadros, etiquetas y posición relativa, las fotos de referencia, los permisos, el flujo de evidencias, las descargas de reportes y la administración de cuentas. También ejecuta Chromium sin interfaz gráfica para comprobar el formulario de creación de usuarios, las vistas de Administrador, Editor QA y Lector, y que los seis indicadores del Dashboard filtren la tabla de calidad por función de negocio. Usa una base temporal aislada y retira sus contenedores al terminar.
+- `npm run test:api` levanta una base temporal independiente y ejecuta los flujos HTTP de login, creación de evidencias, laboratorios, casos y evidencias vinculadas. Con Jira mock verifica que un caso aprobado se cree en **Realizado**, que su variante figure en el resumen de la tarea y que evidencias nuevas se agreguen al mismo ticket. También verifica los seis filtros del Dashboard aplicados a calidad por función de negocio. Genera credenciales aleatorias y elimina los contenedores al terminar.
+- `npm run test:functional` comprueba la API con MySQL, Tesseract y Jira mock en Docker Compose. Cubre el OCR, las fotos de referencia, permisos, flujo de evidencias, descargas, administración y envío/actualización Jira, incluidos el estado **Realizado** y la variante. También ejecuta Chromium sin interfaz gráfica para comprobar vistas y flujos de usuario, incluidos envío a Jira de un caso aprobado y actualización del mismo ticket al agregar evidencia. Usa una base temporal aislada y retira sus contenedores al terminar.
 - `TEST_DB_IMAGE=mariadb:11.4 npm run test:functional` repite la suite funcional contra MariaDB para verificar compatibilidad con QA. El resultado de cobertura unitaria corresponde al módulo de documentos.
 
 ## Chequeos de seguridad

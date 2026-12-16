@@ -99,6 +99,24 @@ export function createJiraClient({ env = process.env, fetchImpl = fetch } = {}) 
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields })
       })
     },
+    async transitionToRealizado(issueKey) {
+      const encodedKey = encodeURIComponent(issueKey)
+      const issue = await request('issue/' + encodedKey + '?fields=status')
+      const currentStatus = String(issue?.fields?.status?.name || '').normalize('NFD')
+        .replace(/\p{M}/gu, '').toLocaleLowerCase()
+      if (currentStatus === 'realizado') return 'Realizado'
+      const available = await request('issue/' + encodedKey + '/transitions')
+      const transition = (available?.transitions || []).find(item => {
+        const target = String(item.to?.name || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+        return target === 'realizado'
+      })
+      if (!transition?.id) throw new Error('Jira no ofrece una transición disponible al estado “Realizado” para esta tarea.')
+      await request('issue/' + encodedKey + '/transitions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transition: { id: String(transition.id) } })
+      })
+      return String(transition.to.name)
+    },
     async issueAttachments(issueKey) {
       const result = await request('issue/' + encodeURIComponent(issueKey) + '?fields=attachment')
       return result?.fields?.attachment ?? []

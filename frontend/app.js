@@ -84,6 +84,7 @@ const english = {
   'Fallidos': 'Failed', 'Pendientes': 'Pending', 'Casos ejecutados': 'Executed cases',
   'Origen': 'Source', 'App iOS': 'iOS app', 'Histórico': 'Historical', 'Matriz de prueba': 'Test matrix',
   'Enviar a Jira': 'Send to Jira', 'Actualizar Jira': 'Update Jira', 'Enviando…': 'Sending…', 'Enviado a Jira': 'Sent to Jira',
+  'Marcar Realizado en Jira': 'Mark as Done in Jira', 'Realizado en Jira': 'Done in Jira',
   'Reintentar envío': 'Retry sending', 'Ver tarea Jira': 'Open Jira task',
   'Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.':
     'Paste the Jira project or board URL. EviTest reads the project key from the URL; you can use the same project for multiple labs.',
@@ -326,6 +327,7 @@ const japanese = {
   'Mixto': '混在', 'Creado': '作成日', 'Casos': 'ケース', 'Avance': '進捗', 'Pasados': '合格', 'Pendientes': '保留中',
   'Casos ejecutados': '実行済みケース', 'Origen': '送信元', 'App iOS': 'iOSアプリ', 'Histórico': '履歴',
   'Matriz de prueba': 'テストマトリックス', 'Ver evidencias': '証拠を表示', 'Enviar a Jira': 'Jiraに送信', 'Actualizar Jira': 'Jiraを更新', 'Enviando…': '送信中…', 'Enviado a Jira': 'Jiraに送信済み',
+  'Marcar Realizado en Jira': 'Jiraで完了にする', 'Realizado en Jira': 'Jiraで完了済み',
   'Reintentar envío': '再送信', 'Ver tarea Jira': 'Jiraのタスクを表示',
   'Pega la URL del proyecto o del tablero Jira. EviTest obtiene la clave del proyecto desde la URL; puedes usar el mismo proyecto en varios laboratorios.':
     'JiraプロジェクトまたはボードのURLを貼り付けてください。EviTestはURLからプロジェクトキーを取得します。同じプロジェクトを複数のラボで使用できます。',
@@ -1333,11 +1335,15 @@ function renderLab(lab) {
       ? Number(item.evidenceCount) > 0 : item.outcome === matrixCaseFilter))
   const rows = visibleCases.map(({ item, index }) => {
     const pendingJiraEvidenceCount = Number(item.jiraPendingEvidenceCount || 0)
+    const jiraNeedsCompletion = item.outcome === 'Aprobado' && item.jiraSyncStatus === 'sent'
+      && item.jiraStatus !== 'Realizado'
     const jiraDisabled = item.jiraSyncStatus === 'sending'
-      || (item.jiraSyncStatus === 'sent' && pendingJiraEvidenceCount === 0) || !lab.jiraProjectUrl
+      || (item.jiraSyncStatus === 'sent' && pendingJiraEvidenceCount === 0 && !jiraNeedsCompletion) || !lab.jiraProjectUrl
     const jiraLabel = item.jiraSyncStatus === 'sending' ? 'Enviando…'
       : item.jiraSyncStatus === 'failed' ? 'Reintentar envío'
-        : item.jiraSyncStatus === 'sent' ? pendingJiraEvidenceCount ? 'Actualizar Jira' : 'Enviado a Jira'
+        : item.jiraSyncStatus === 'sent' ? pendingJiraEvidenceCount ? 'Actualizar Jira'
+          : jiraNeedsCompletion ? 'Marcar Realizado en Jira'
+            : item.jiraStatus === 'Realizado' ? 'Realizado en Jira' : 'Enviado a Jira'
           : 'Enviar a Jira'
     return '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
@@ -1399,7 +1405,11 @@ function renderLab(lab) {
       const result = await api(path + '/cases/' + item.id + '/jira', { method: 'POST', data: {} })
       const count = Number(result.evidenceCount || 0)
       const updated = result.action === 'updated'
-      toast(result.issueKey ? (user?.language === 'en'
+      toast(result.jiraStatus === 'Realizado' ? (user?.language === 'en'
+        ? 'Jira task ' + result.issueKey + ' is now Done.'
+        : user?.language === 'ja' ? 'Jiraタスク ' + result.issueKey + ' を完了にしました。'
+          : 'La tarea Jira ' + result.issueKey + ' quedó en estado Realizado.')
+        : result.issueKey ? (user?.language === 'en'
         ? updated ? 'Jira task ' + result.issueKey + ' updated with ' + count + ' new evidence item' + (count === 1 ? '.' : 's.')
           : 'Jira task ' + result.issueKey + ' was created and linked to this case.'
         : user?.language === 'ja' ? updated ? 'Jiraタスク ' + result.issueKey + ' に新しい証拠を ' + count + ' 件追加しました。'

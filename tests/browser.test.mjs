@@ -82,6 +82,7 @@ async function createAccount(role, email, password) {
 }
 
 test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia', async () => {
+  await fetch(jiraMockOrigin + '/__reset', { method: 'POST' })
   await webdriver(session + '/url', 'POST', { url: origin })
   await login('admin@evitest.test', 'EvitestDemo2026!')
   await click('[data-view=dashboard]')
@@ -98,7 +99,13 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await shown('#new-lab')
   await click('#new-lab')
   await shown('#lab-form')
+  await click('#lab-form [name=projectChoice] option[value=__create_project__]')
   await type('#lab-form [name=project]', 'Proyecto del navegador')
+  await evaluate(`const team = document.querySelector('#lab-form [name=teamId]');
+    if (team?.options.length > 1) {
+      team.value = team.options[1].value;
+      team.dispatchEvent(new Event('change', { bubbles: true }));
+    }`)
   await type('#lab-form [name=cycle]', 'Laboratorio del navegador')
   await type('#lab-form [name=jiraProjectUrl]', 'https://jira.example.test/projects/QA')
   await click('#use-example-allure')
@@ -145,8 +152,9 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
     body.append('images', new Blob([bytes], { type: 'image/png' }), 'captura.png');
     const response = await fetch('/api/functional-labs/' + lab.id + '/cases/' + item.id + '/evidences',
       { method: 'POST', body });
-    return response.status;`)
-  assert.equal(evidenceUpload, 201)
+    return { status: response.status, ids: (await response.json()).ids };`)
+  assert.equal(evidenceUpload.status, 201)
+  assert.equal(evidenceUpload.ids.length, 1)
   await click('#back-labs')
   await shown('#functional-search')
   await evaluate(`const row = [...document.querySelectorAll('main tbody tr')]
@@ -185,7 +193,7 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await heading('Laboratorio del navegador')
   await until(() => evaluate(`const status = document.querySelector('[data-matrix-filter="Bloqueado"]');
     const row = [...document.querySelectorAll('.functional-matrix tbody tr')].find(item => item.textContent.includes('Compra funcional'));
-    return status?.querySelector('strong')?.textContent === '1'
+    return status?.querySelector('strong')?.childNodes[0]?.textContent.trim() === '1'
       && row?.querySelector('[data-label="Estado"]')?.textContent.trim() === 'Bloqueado';`),
   'La vista del laboratorio no reflejó el cambio de la evidencia a Bloqueado')
   assert.equal(await evaluate(`const cards = [...document.querySelectorAll('.matrix-summary > .panel')];
@@ -210,6 +218,15 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
     const response = await fetch('/api/evidences', { method: 'POST', body: form });
     return { status: response.status, body: await response.json() };`, attachmentName, matrixCaseId)
   assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body))
+  const approvedEvidenceUpdate = await evaluate(`for (const id of arguments) {
+      const existing = await (await fetch('/api/evidences/' + id)).json();
+      const body = new FormData();
+      body.append('data', JSON.stringify({ ...existing, result: 'Aprobado', status: 'Confirmada' }));
+      const response = await fetch('/api/evidences/' + id, { method: 'PUT', body });
+      if (!response.ok) return { status: response.status, error: await response.text() };
+    }
+    return { status: 200 };`, evidenceUpload.ids[0], uploaded.body.id)
+  assert.equal(approvedEvidenceUpdate.status, 200, JSON.stringify(approvedEvidenceUpdate))
   await click('#clear-filters')
   await until(() => evaluate('return [...document.querySelectorAll("a[data-evidence-download]")].some(link => link.href.endsWith(arguments[0] + "/attachment"))', uploaded.body.id),
     'La evidencia con archivo no apareció con su enlace de descarga en la lista')
@@ -255,8 +272,8 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await shown('[data-case-evidence]')
   assert.equal(await evaluate('return document.querySelector("[data-case-jira]").disabled'), false)
   await click('[data-case-jira]')
-  await until(() => evaluate('return document.querySelector("#toast").textContent.includes("Jira creó la tarea QA-")'),
-    'No se mostró la confirmación de Jira con la clave de la tarea')
+  await until(() => evaluate('return document.querySelector("#toast").textContent.includes("quedó en estado Realizado")'),
+    'El caso aprobado no confirmó que Jira lo dejó en estado Realizado')
   await until(() => evaluate(`const button = document.querySelector('[data-case-jira]');
     return button?.disabled && Boolean(document.querySelector('a[href^="https://jira.example.test/browse/QA-"]'));`),
   'El caso no quedó bloqueado o no mostró la URL generada por Jira')
@@ -265,10 +282,51 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   const sentIssue = jiraState.issues.find(issue => issue.key === jiraIssueLink.split('/').at(-1))
   assert.ok(sentIssue)
   assert.equal(sentIssue.fields.assignee.accountId, 'jira-self-account')
-  assert.ok(sentIssue.attachments.length >= 2, 'Jira recibió las imágenes adjuntas al caso')
+  assert.match(sentIssue.fields.summary, /TC-009 · P04-A — Compra funcional/, 'El resumen Jira debe incluir la variante')
+  assert.equal(sentIssue.status, 'Realizado')
+  assert.equal(jiraState.transitionCount, 1)
+  assert.equal(sentIssue.attachments.length, 2, 'Jira recibió todas las evidencias existentes al crear la tarea')
+  assert.ok(sentIssue.attachments.some(item => item.filename.endsWith('-evidencia-pdf')))
+
+  const addedEvidence = await evaluate(`const labs = await (await fetch('/api/functional-labs')).json();
+    const lab = labs.find(item => item.project === 'Proyecto del navegador' && item.cycle === 'Laboratorio del navegador');
+    const testCase = (await (await fetch('/api/functional-labs/' + lab.id)).json()).cases.find(item => item.caseId === 'TC-009');
+    const canvas = document.createElement('canvas');
+    canvas.width = 2; canvas.height = 2;
+    canvas.getContext('2d').fillRect(0, 0, 2, 2);
+    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), value => value.charCodeAt(0));
+    const body = new FormData();
+    body.append('data', JSON.stringify({ name: 'Nueva evidencia Jira', type: 'Otro', execution: '1',
+      result: 'Aprobado', status: 'Confirmada', date: '2026-12-14', time: '12:00', project: lab.project,
+      cycle: lab.cycle, caseId: testCase.caseId, variant: testCase.variant, matrixCaseId: testCase.id }));
+    body.append('images', new Blob([bytes], { type: 'image/png' }), 'nueva-captura.png');
+    const response = await fetch('/api/functional-labs/' + lab.id + '/cases/' + testCase.id + '/evidences',
+      { method: 'POST', body });
+    return { status: response.status, ids: (await response.json()).ids };`)
+  assert.equal(addedEvidence.status, 201)
+  assert.equal(addedEvidence.ids.length, 1)
+  await click('#back-labs')
+  await shown('#functional-search')
+  await type('#functional-search [name=q]', 'Proyecto del navegador')
+  await click('#functional-search button[type=submit]')
+  await until(() => evaluate(`return [...document.querySelectorAll('main tbody tr')]
+    .some(row => row.textContent.includes('Laboratorio del navegador'));`), 'No se pudo volver al laboratorio para actualizar Jira')
+  await evaluate(`const row = [...document.querySelectorAll('main tbody tr')]
+    .find(item => item.textContent.includes('Laboratorio del navegador'));
+    row?.querySelector('[data-lab]')?.click();`)
+  await heading('Laboratorio del navegador')
+  await until(() => evaluate(`return document.querySelector('[data-case-jira]')?.textContent.trim() === 'Actualizar Jira';`),
+    'La evidencia nueva no habilitó Actualizar Jira')
+  await click('[data-case-jira]')
+  await until(() => evaluate('return document.querySelector("#toast").textContent.includes("quedó en estado Realizado")'),
+    'Actualizar Jira no conservó el estado Realizado del caso aprobado')
+  await until(async () => {
+    const state = await (await fetch(jiraMockOrigin + '/__state')).json()
+    return state.createCount === 1 && state.transitionCount === 1 && state.issues[0].attachments.length === 3
+  }, 'Jira no recibió solo la evidencia nueva en la tarea existente')
   await click('[data-case-view]')
   await shown('#case-view-evidence')
-  assert.equal(await evaluate('return document.querySelector("#case-view-evidence .evidence-view-count")?.textContent'), '(2)')
+  assert.equal(await evaluate('return document.querySelector("#case-view-evidence .evidence-view-count")?.textContent'), '(3)')
   assert.deepEqual(await evaluate(`const field = document.querySelector('#case-form [name=jiraTicketUrl]');
     return [field.value, field.readOnly];`), [jiraIssueLink, true])
   await click('#case-view-evidence')
@@ -368,7 +426,7 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
     'El proyecto no se renombró')
   assert.deepEqual(await evaluate(`const button = document.querySelector('[data-case-evidence]');
     return [button.querySelector('span:first-child')?.textContent, button.querySelector('.evidence-view-count')?.textContent];`),
-  ['Ver evidencias', '(2)'])
+  ['Ver evidencias', '(3)'])
   await click('[data-view=dashboard]')
   await shown('#dashboard-filters')
   const dashboardLab = await evaluate(`const form = document.querySelector('#dashboard-filters');
@@ -393,6 +451,8 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
     .some(row => row.querySelector('[data-label="Caso"]')?.textContent.includes('TC-009'));`), 'El caso eliminado sigue en la matriz')
   await shown('#back-labs')
   await click('#back-labs')
+  await shown('#functional-search')
+  await click('#clear-functional-search')
   await shown('[data-edit-lab]')
   await click('[data-edit-lab]')
   await shown('#lab-form')
@@ -407,6 +467,11 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#new-lab')
   await shown('#lab-form')
   await type('#lab-form [name=project]', 'Proyecto sin Jira · navegador')
+  await evaluate(`const team = document.querySelector('#lab-form [name=teamId]');
+    if (team?.options.length > 1) {
+      team.value = team.options[1].value;
+      team.dispatchEvent(new Event('change', { bubbles: true }));
+    }`)
   await type('#lab-form [name=cycle]', 'Laboratorio sin Jira · navegador')
   await click('#lab-form button[type=submit]')
   await heading('Laboratorio sin Jira · navegador')
@@ -431,6 +496,11 @@ test('el dashboard y la matriz permiten navegar hasta el formulario de evidencia
   await click('#new-lab')
   await shown('#lab-form')
   await type('#lab-form [name=project]', 'Proyecto Jira inexistente · navegador')
+  await evaluate(`const team = document.querySelector('#lab-form [name=teamId]');
+    if (team?.options.length > 1) {
+      team.value = team.options[1].value;
+      team.dispatchEvent(new Event('change', { bubbles: true }));
+    }`)
   await type('#lab-form [name=cycle]', 'Laboratorio Jira inexistente · navegador')
   await type('#lab-form [name=jiraProjectUrl]', 'https://jira.example.test/projects/MISSING')
   await click('#lab-form button[type=submit]')
@@ -826,6 +896,7 @@ test('las plantillas OCR, el idioma y los filtros de calidad del Dashboard funci
   await click('[data-view=dashboard]')
   await heading('Dashboard')
   async function checkQualityMetric(metric, expectedRows) {
+    await shown('[data-metric="' + metric + '"]')
     await click('[data-metric="' + metric + '"]')
     let actualRows
     await until(async () => {

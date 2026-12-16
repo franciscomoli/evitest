@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 const issues = new Map()
 let createCount = 0
 let projectReads = 0
+let transitionCount = 0
 const port = Number(process.env.PORT || 8788)
 
 async function bodyOf(request) {
@@ -23,10 +24,11 @@ const server = createServer(async (request, response) => {
     issues.clear()
     createCount = 0
     projectReads = 0
+    transitionCount = 0
     return reply(response, 200, { status: 'reset' })
   }
   if (url.pathname === '/__state') {
-    return reply(response, 200, { createCount, projectReads, issues: [...issues.values()] })
+    return reply(response, 200, { createCount, projectReads, transitionCount, issues: [...issues.values()] })
   }
 
   const prefix = '/rest/api/3/'
@@ -54,14 +56,45 @@ const server = createServer(async (request, response) => {
     const data = JSON.parse((await bodyOf(request)).toString() || '{}')
     createCount++
     const key = data.fields.project.key + '-' + (1000 + createCount)
-    const issue = { id: String(2000 + createCount), key, fields: data.fields, attachments: [] }
+    const issue = { id: String(2000 + createCount), key, fields: data.fields, attachments: [], status: 'Abierto' }
     issues.set(key, issue)
     return reply(response, 201, { id: issue.id, key })
+  }
+  if (path.startsWith('issue/') && path.endsWith('/transitions') && request.method === 'GET') {
+    const key = decodeURIComponent(path.split('/')[1])
+    const issue = issues.get(key)
+    return issue ? reply(response, 200, { transitions: [
+      { id: '31', name: 'Marcar como realizado', to: { id: '10002', name: 'Realizado' } }
+    ] }) : reply(response, 404, { errorMessages: ['Issue not found'] })
+  }
+  if (path.startsWith('issue/') && path.endsWith('/transitions') && request.method === 'POST') {
+    const key = decodeURIComponent(path.split('/')[1])
+    const issue = issues.get(key)
+    if (!issue) return reply(response, 404, { errorMessages: ['Issue not found'] })
+    const data = JSON.parse((await bodyOf(request)).toString() || '{}')
+    if (data.transition?.id !== '31') return reply(response, 400, { errorMessages: ['Invalid transition'] })
+    issue.status = 'Realizado'
+    transitionCount++
+    response.writeHead(204)
+    return response.end()
+  }
+  if (path.startsWith('issue/') && request.method === 'PUT') {
+    const key = decodeURIComponent(path.split('/')[1])
+    const issue = issues.get(key)
+    if (!issue) return reply(response, 404, { errorMessages: ['Issue not found'] })
+    const data = JSON.parse((await bodyOf(request)).toString() || '{}')
+    issue.fields = { ...issue.fields, ...data.fields }
+    response.writeHead(204)
+    return response.end()
   }
   if (path.startsWith('issue/') && request.method === 'GET') {
     const key = decodeURIComponent(path.split('/')[1])
     const issue = issues.get(key)
-    return issue ? reply(response, 200, { id: issue.id, key, fields: { attachment: issue.attachments } })
+    const fields = url.searchParams.get('fields')
+    return issue ? reply(response, 200, { id: issue.id, key, fields: {
+      ...(fields?.includes('status') ? { status: { name: issue.status } } : {}),
+      ...(fields?.includes('attachment') ? { attachment: issue.attachments } : {})
+    } })
       : reply(response, 404, { errorMessages: ['Issue not found'] })
   }
   if (path.startsWith('issue/') && path.endsWith('/attachments') && request.method === 'POST') {

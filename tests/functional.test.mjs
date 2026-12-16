@@ -441,7 +441,7 @@ test('Jira crea, asigna y vincula una sola tarea usando la URL de cada laborator
 
   const labPath = '/functional-labs/' + labId
   const { id: caseId } = await (await editor(labPath + '/cases', 201, { method: 'POST', data: {
-    caseId: 'TC-JIRA-1', name: 'Compra desde EviTest', steps: 'Completar compra', expected: 'Compra registrada',
+    caseId: 'TC-JIRA-1', variant: 'P04-A', name: 'Compra desde EviTest', steps: 'Completar compra', expected: 'Compra registrada',
     jiraTicketUrl: 'https://attacker.example/browse/FAKE-2'
   } })).json()
   const beforeSend = (await (await viewer(labPath)).json()).cases[0]
@@ -450,6 +450,7 @@ test('Jira crea, asigna y vincula una sola tarea usando la URL de cada laborator
   const sentResponse = await editor(labPath + '/cases/' + caseId + '/jira', 200, { method: 'POST', data: {} })
   const sent = await sentResponse.json()
   assert.equal(sent.status, 'sent')
+  assert.equal(sent.jiraStatus, null)
   assert.equal(sent.issueKey, 'QA-1001')
   assert.equal(sent.url, 'https://jira.example.test/browse/QA-1001')
 
@@ -457,8 +458,11 @@ test('Jira crea, asigna y vincula una sola tarea usando la URL de cada laborator
   assert.equal(state.createCount, 1)
   assert.equal(state.projectReads, 1, 'El proyecto se valida antes de la búsqueda/creación')
   assert.equal(state.issues[0].fields.project.key, 'QA')
+  assert.match(state.issues[0].fields.summary, /TC-JIRA-1 · P04-A — Compra desde EviTest/)
   assert.deepEqual(state.issues[0].fields.assignee, { accountId: 'jira-self-account' })
   assert.ok(state.issues[0].fields.labels.includes('evitest-case-' + caseId.replaceAll('-', '')))
+  assert.equal(state.issues[0].status, 'Abierto', 'Un caso pendiente no debe pasar a Realizado')
+  assert.equal(state.transitionCount, 0)
 
   const sentCase = (await (await viewer(labPath)).json()).cases[0]
   assert.equal(sentCase.jiraTicketUrl, sent.url)
@@ -502,6 +506,64 @@ test('Jira crea, asigna y vincula una sola tarea usando la URL de cada laborator
   assert.match(missingProject.error, /No se encontró el proyecto Jira “MISSING”/)
   assert.equal((await (await fetch(jiraMockOrigin + '/__state')).json()).createCount, 1,
     'No se crea tarea si Jira no encuentra el proyecto del laboratorio')
+})
+
+test('Jira crea casos aprobados como Realizado y actualiza el mismo ticket con evidencias nuevas', async () => {
+  await fetch(jiraMockOrigin + '/__reset', { method: 'POST' })
+  const project = 'Casos aprobados Jira ' + randomUUID()
+  const cycle = 'Regresión Jira ' + randomUUID()
+  const projectUrl = 'https://jira.example.test/projects/QA'
+  const { id: labId } = await (await editor('/functional-labs', 201, { method: 'POST', data: {
+    project, cycle, jiraProjectUrl: projectUrl
+  } })).json()
+  const labPath = '/functional-labs/' + labId
+  const { id: caseId } = await (await editor(labPath + '/cases', 201, { method: 'POST', data: {
+    caseId: 'TC-JIRA-APP', variant: 'S01', name: 'Ingreso aprobado', expected: 'Ingreso correcto'
+  } })).json()
+
+  async function addApprovedEvidence(name) {
+    const body = upload('data', JSON.stringify({ name, type: 'Otro', execution: '1', project, cycle,
+      caseId: 'TC-JIRA-APP', variant: 'S01', result: 'Aprobado', status: 'Confirmada' }), 'images')
+    const { ids } = await (await editor(labPath + '/cases/' + caseId + '/evidences', 201,
+      { method: 'POST', data: body })).json()
+    return ids[0]
+  }
+
+  const initialEvidenceIds = [await addApprovedEvidence('Captura uno'), await addApprovedEvidence('Captura dos')]
+  const approved = (await (await viewer(labPath)).json()).cases[0]
+  assert.equal(approved.outcome, 'Aprobado')
+  assert.equal(Number(approved.jiraPendingEvidenceCount), 2)
+
+  const sent = await (await editor(labPath + '/cases/' + caseId + '/jira', 200,
+    { method: 'POST', data: {} })).json()
+  assert.equal(sent.status, 'sent')
+  assert.equal(sent.jiraStatus, 'Realizado')
+  assert.equal(sent.evidenceCount, 2)
+  const afterCreate = await (await fetch(jiraMockOrigin + '/__state')).json()
+  assert.equal(afterCreate.createCount, 1)
+  assert.equal(afterCreate.transitionCount, 1)
+  assert.equal(afterCreate.issues[0].status, 'Realizado')
+  assert.match(afterCreate.issues[0].fields.summary, /TC-JIRA-APP · S01 — Ingreso aprobado/)
+  assert.equal(afterCreate.issues[0].attachments.length, initialEvidenceIds.length,
+    'Al crear la tarea se deben adjuntar todas las evidencias existentes')
+  const linked = (await (await viewer(labPath)).json()).cases[0]
+  assert.equal(linked.jiraStatus, 'Realizado')
+
+  await addApprovedEvidence('Captura nueva')
+  const pendingUpdate = (await (await viewer(labPath)).json()).cases[0]
+  assert.equal(Number(pendingUpdate.jiraPendingEvidenceCount), 1)
+  const updated = await (await editor(labPath + '/cases/' + caseId + '/jira', 200,
+    { method: 'POST', data: {} })).json()
+  assert.equal(updated.action, 'updated')
+  assert.equal(updated.evidenceCount, 1)
+  assert.equal(updated.jiraStatus, 'Realizado')
+  const afterUpdate = await (await fetch(jiraMockOrigin + '/__state')).json()
+  assert.equal(afterUpdate.createCount, 1, 'Actualizar evidencias debe conservar el mismo ticket Jira')
+  assert.equal(afterUpdate.transitionCount, 1, 'No debe repetir la transición de un ticket ya realizado')
+  assert.equal(afterUpdate.issues[0].attachments.length, 3,
+    'La actualización debe adjuntar la evidencia nueva sin duplicar las anteriores')
+  assert.match(afterUpdate.issues[0].fields.description.content.at(-1).content[1].text,
+    new RegExp(caseId))
 })
 
 test('renombrar proyecto y laboratorio conserva sus IDs, evidencias y métricas filtradas', async () => {

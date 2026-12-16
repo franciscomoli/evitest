@@ -38,6 +38,42 @@ test('jiraTaskType elige Task/Tarea y excluye subtareas', () => {
   assert.equal(jiraTaskType({ issueTypes: [{ id: '1', name: 'Story', subtask: false }] }), undefined)
 })
 
+test('transiciona una tarea a Realizado usando la transición disponible de Jira', async () => {
+  const requests = []
+  let currentStatus = 'En curso'
+  const jira = createJiraClient({ env, fetchImpl: async (url, options) => {
+    requests.push({ url, options })
+    if (url.endsWith('?fields=status')) {
+      return new Response(JSON.stringify({ fields: { status: { name: currentStatus } } }))
+    }
+    if (url.endsWith('/transitions') && options.method !== 'POST') {
+      return new Response(JSON.stringify({ transitions: [
+        { id: '8', to: { name: 'En curso' } }, { id: '31', to: { name: 'Realizado' } }
+      ] }))
+    }
+    if (url.endsWith('/transitions') && options.method === 'POST') {
+      currentStatus = 'Realizado'
+      return new Response(null, { status: 204 })
+    }
+    throw new Error('Petición Jira no esperada: ' + url)
+  } })
+
+  assert.equal(await jira.transitionToRealizado('QA-101'), 'Realizado')
+  assert.deepEqual(requests.map(item => item.options.method || 'GET'), ['GET', 'GET', 'POST'])
+  assert.equal(requests[2].url, 'http://jira-mock.test/rest/api/3/issue/QA-101/transitions')
+  assert.deepEqual(JSON.parse(requests[2].options.body), { transition: { id: '31' } })
+  assert.equal(await jira.transitionToRealizado('QA-101'), 'Realizado')
+  assert.equal(requests.length, 4, 'No debe repetir la transición si Jira ya muestra Realizado')
+})
+
+test('reporta cuando el flujo Jira no ofrece una transición a Realizado', async () => {
+  const jira = createJiraClient({ env, fetchImpl: async url => {
+    if (url.endsWith('?fields=status')) return new Response(JSON.stringify({ fields: { status: { name: 'En curso' } } }))
+    return new Response(JSON.stringify({ transitions: [{ id: '8', to: { name: 'En curso' } }] }))
+  } })
+  await assert.rejects(jira.transitionToRealizado('QA-101'), /no ofrece una transición disponible.*Realizado/)
+})
+
 test('conserva mensajes de Jira y errores por campo para mostrarlos al usuario', async () => {
   const jira = createJiraClient({ env, fetchImpl: async () => new Response(JSON.stringify({
     errorMessages: ['El proyecto no existe'], errors: { summary: 'Este campo es obligatorio' }
