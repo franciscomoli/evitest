@@ -67,6 +67,9 @@ const english = {
   'Eliminar team': 'Delete team', 'usuarios': 'users', 'proyectos': 'projects', 'Asignar teams a usuario': 'Assign teams to user',
   'Usuario': 'User', 'Guardar teams': 'Save teams', 'Equipo del proyecto': 'Project team',
   'Teams asociados': 'Assigned teams', 'El usuario verá los proyectos de todos los teams seleccionados.': 'The user will see projects from every selected team.',
+  'Crear proyecto nuevo': 'Create a new project', 'Nombre del nuevo proyecto': 'New project name',
+  'Selecciona un proyecto existente o escribe un nombre para crear uno nuevo.': 'Select an existing project or enter a name to create a new one.',
+  'El proyecto quedará asociado a un equipo. Solo sus miembros podrán verlo.': 'The project will be assigned to a team and visible only to its members.',
   'Sin usuarios asignados': 'No users assigned',
   'Proyecto': 'Project', 'Team': 'Team', 'Guardar asignación': 'Save assignment', 'Crear proyecto': 'Create project',
   'Sin equipo': 'No team', 'Selecciona un team': 'Select a team', 'Equipo': 'Team',
@@ -164,6 +167,9 @@ const english = {
   'Esta evidencia no tiene imagen adjunta.': 'This evidence has no attached image.', 'Usar cámara': 'Use camera', 'Tomar foto': 'Take photo',
   'Cerrar cámara': 'Close camera', 'Subir imagen': 'Upload image', 'Editar desde el original': 'Edit from original',
   'Subir fotos': 'Upload photos', 'Máximo de fotos alcanzado': 'Photo limit reached', 'Quitar': 'Remove',
+  'Eliminar foto': 'Delete photo', '¿Eliminar esta foto de la evidencia?': 'Delete this photo from the evidence?',
+  'Foto eliminada de la evidencia.': 'Photo deleted from the evidence.',
+  'Foto principal eliminada. Abre una miniatura para ver las otras fotos.': 'Main photo deleted. Open a thumbnail to view the other photos.',
   'Haz clic aquí y pega una captura con Ctrl+V o Cmd+V. Puedes agregar hasta 5 fotos a esta evidencia.': 'Click here and paste a screenshot with Ctrl+V or Cmd+V. You can add up to 5 photos to this evidence.',
   'Cada foto adicional puede tener hasta 8 MB.': 'Each additional photo can be up to 8 MB.',
   'Una evidencia puede tener hasta 5 imágenes en total.': 'An evidence record can contain up to 5 images in total.',
@@ -307,6 +313,9 @@ const japanese = {
   'usuarios': 'ユーザー', 'proyectos': 'プロジェクト', 'Asignar teams a usuario': 'ユーザーにチームを割り当て',
   'Usuario': 'ユーザー', 'Guardar teams': 'チームを保存', 'Equipo del proyecto': 'プロジェクトのチーム',
   'Teams asociados': '所属チーム', 'El usuario verá los proyectos de todos los teams seleccionados.': 'ユーザーには選択したすべてのチームのプロジェクトが表示されます。',
+  'Crear proyecto nuevo': '新しいプロジェクトを作成', 'Nombre del nuevo proyecto': '新しいプロジェクト名',
+  'Selecciona un proyecto existente o escribe un nombre para crear uno nuevo.': '既存のプロジェクトを選択するか、新しい名前を入力して作成します。',
+  'El proyecto quedará asociado a un equipo. Solo sus miembros podrán verlo.': 'プロジェクトはチームに割り当てられ、そのメンバーだけに表示されます。',
   'Sin usuarios asignados': 'ユーザーは割り当てられていません', 'Team': 'チーム', 'Guardar asignación': '割り当てを保存',
   'Crear proyecto': 'プロジェクトを作成', 'Sin equipo': 'チームなし', 'Selecciona un team': 'チームを選択', 'Equipo': 'チーム',
   'Equipo de un proyecto nuevo': '新しいプロジェクトのチーム', 'Tipo de documento': '書類の種類', 'Folio': '伝票番号',
@@ -380,6 +389,9 @@ const japanese = {
   'Esta evidencia no tiene imagen adjunta.': 'この証拠には画像が添付されていません。', 'Usar cámara': 'カメラを使う', 'Tomar foto': '写真を撮る',
   'Cerrar cámara': 'カメラを閉じる', 'Subir imagen': '画像をアップロード', 'Editar desde el original': '元画像から編集',
   'Subir fotos': '写真をアップロード', 'Máximo de fotos alcanzado': '写真の上限に達しました', 'Quitar': '削除',
+  'Eliminar foto': '写真を削除', '¿Eliminar esta foto de la evidencia?': 'この証拠から写真を削除しますか？',
+  'Foto eliminada de la evidencia.': '証拠から写真を削除しました。',
+  'Foto principal eliminada. Abre una miniatura para ver las otras fotos.': 'メイン写真を削除しました。他の写真はサムネイルから開けます。',
   'Haz clic aquí y pega una captura con Ctrl+V o Cmd+V. Puedes agregar hasta 5 fotos a esta evidencia.': 'ここをクリックしてCtrl+VまたはCmd+Vでスクリーンショットを貼り付けます。この証拠には最大5枚の写真を追加できます。',
   'Cada foto adicional puede tener hasta 8 MB.': '追加の写真は各8 MBまでです。',
   'Una evidencia puede tener hasta 5 imágenes en total.': '1件の証拠に追加できる画像は合計5枚までです。',
@@ -552,6 +564,7 @@ const paths = {
   shield: '<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10zM9 12l2 2 4-4"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-15a3 3 0 1 1 0 6m2 3c2 0 3 2 3 4v2"/>',
   logout: '<path d="M10 4H4v16h6m4-4 4-4-4-4m4 4H9"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6m4-6v6"/>',
   bell: '<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM10 20a2 2 0 0 0 4 0"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   camera: '<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3"/>',
@@ -756,6 +769,53 @@ function control(name, value = '', options, settings = {}) {
   return '<label' + (full ? ' class="full"' : '') + '>' + escape(label) + input + '</label>'
 }
 
+const createProjectChoice = '__create_project__'
+function projectPicker(projects, selected = '', separateName = false) {
+  const choices = Object.fromEntries(projects.map(project => [project.name, project.name]))
+  choices[createProjectChoice] = 'Crear proyecto nuevo'
+  return control(separateName ? 'projectChoice' : 'project', selected,
+    { '': 'Selecciona un proyecto', ...choices },
+    { label: 'Proyecto', required: true })
+}
+
+function projectCreationFields(teams, selectTeam, selectedTeam = '', separateName = false) {
+  const teamOptions = { '': 'Selecciona un team', ...Object.fromEntries(teams.map(team => [team.id, team.name])) }
+  return '<div class="full grid" id="new-project-fields" hidden>'
+    + control(separateName ? 'project' : 'projectName', '', undefined, { label: 'Nombre del nuevo proyecto' })
+    + (selectTeam ? control('teamId', selectedTeam, teamOptions, { label: 'Equipo del proyecto' }) : '')
+    + '<p class="helper full">El proyecto quedará asociado a un equipo. Solo sus miembros podrán verlo.</p></div>'
+}
+
+function bindProjectCreation(form, canCreate, { separateName = false } = {}) {
+  const choice = form.elements[separateName ? 'projectChoice' : 'project']
+  const fields = $('#new-project-fields', form)
+  const name = form.elements[separateName ? 'project' : 'projectName']
+  const team = form.elements.teamId
+  const submit = form.querySelector('[type=submit]')
+  const update = () => {
+    const creating = choice.value === createProjectChoice
+    fields.hidden = !creating
+    if (name) name.required = creating
+    if (team) team.required = creating
+    submit.disabled = creating && !canCreate
+  }
+  choice.addEventListener('change', update)
+  update()
+}
+
+function resolveProjectSelection(form, values, { separateName = false } = {}) {
+  const choice = form.elements[separateName ? 'projectChoice' : 'project']
+  if (!choice) return values
+  const isNew = choice.value === createProjectChoice
+  values.project = isNew
+    ? form.elements[separateName ? 'project' : 'projectName'].value.trim()
+    : choice.value
+  if (separateName) delete values.projectChoice
+  delete values.projectName
+  if (!isNew) delete values.teamId
+  return values
+}
+
 const options = (items, text = 'Todos') => ({ '': text, ...Object.fromEntries(items.map(item => [item, item])) })
 function pill(value, count) {
   const style = ['Confirmada', 'Aprobado', 'Ejecutado', 'En línea', 'Online'].includes(value) ? 'ok'
@@ -935,9 +995,17 @@ function openTestReport(name, url, onBack) {
 async function testRecordDialog(section, categories) {
   const nonFunctional = section === 'non-functional'
   const dashboard = await api('/dashboard')
-  const projects = Object.fromEntries(dashboard.projectOptions.map(project => [project.name, project.name]))
+  const teams = nonFunctional ? await api('/teams') : []
+  const projects = dashboard.projectOptions
+  const canCreateInTeam = user.role === 'admin' || teams.length > 0
+  const showTeam = nonFunctional && (user.role === 'admin' || teams.length > 1)
+  const initialProjectChoice = nonFunctional && !projects.length && canCreateInTeam ? createProjectChoice : ''
+  const defaultTeam = teams.length === 1 ? teams[0].id : ''
   openDialog('Nueva prueba', '<form class="dialog-body grid" id="test-record-form">'
-    + control('project', '', projects, { label: 'Proyecto', required: true })
+    + (nonFunctional
+      ? projectPicker(projects, initialProjectChoice) + projectCreationFields(teams, showTeam, defaultTeam)
+      : control('project', '', Object.fromEntries(projects.map(project => [project.name, project.name])),
+        { label: 'Proyecto', required: true }))
     + control('name', '', undefined, { label: 'Nombre de la prueba', required: true })
     + (nonFunctional ? '<p><strong>Herramienta</strong><br>k6</p><p><strong>Estado</strong><br>' + pill('Pendiente') + '</p>'
       + control('observations', '', undefined, { type: 'textarea', full: true })
@@ -947,8 +1015,9 @@ async function testRecordDialog(section, categories) {
     + '<div class="actions full"><button class="primary" type="submit">Guardar prueba</button></div>'
     + '<p class="full error-text" id="test-record-error" role="alert"></p></form>', true)
   const form = $('#test-record-form')
+  if (nonFunctional) bindProjectCreation(form, canCreateInTeam)
   bind(form, async () => {
-    const values = data(form)
+    const values = nonFunctional ? resolveProjectSelection(form, data(form)) : data(form)
     const body = testRecordPayload(form, nonFunctional ? { ...values, category: categories[0] } : values)
     await api('/test-records/' + section, { method: 'POST', data: body })
     if (!form.isConnected) return
@@ -1195,17 +1264,16 @@ function deleteLab(lab) {
 }
 
 async function labDialog(lab) {
-  const teams = lab ? [] : await api('/teams')
-  const projectTeams = teams
-  const canCreateInTeam = user.role === 'admin' || projectTeams.length > 0
-  const showTeam = !lab && projectTeams.length > 0 && (user.role === 'admin' || projectTeams.length > 1)
-  const teamId = projectTeams.length === 1 ? projectTeams[0].id : ''
+  const [dashboard, teams] = lab ? [undefined, []] : await Promise.all([api('/dashboard'), api('/teams')])
+  const projects = dashboard?.projectOptions || []
+  const canCreateInTeam = user.role === 'admin' || teams.length > 0
+  const showTeam = !lab && (user.role === 'admin' || teams.length > 1)
+  const defaultTeam = teams.length === 1 ? teams[0].id : ''
+  const initialProjectChoice = createProjectChoice
   openDialog(lab ? 'Editar laboratorio' : 'Nuevo laboratorio',
     '<form class="dialog-body grid" id="lab-form">'
-    + control('project', lab?.project, undefined, { required: true })
-    + (showTeam ? control('teamId', teamId, Object.fromEntries(projectTeams.map(team => [team.id, team.name])),
-      { label: 'Equipo del proyecto', required: true }) : '')
-    + (showTeam ? '<p class="helper full">Se usa al crear un proyecto nuevo. Si el proyecto ya existe, conserva su equipo actual.</p>' : '')
+    + (lab ? control('project', lab.project, undefined, { required: true })
+      : projectPicker(projects, initialProjectChoice, true) + projectCreationFields(teams, showTeam, defaultTeam, true))
     + (!lab && !canCreateInTeam ? '<p class="helper full">Necesitas que un administrador te asigne a un team para crear proyectos y laboratorios.</p>' : '')
     + control('cycle', lab?.cycle, undefined, { label: 'Nombre del laboratorio', required: true })
     + jiraControl('jiraProjectUrl', lab?.jiraProjectUrl, 'URL del proyecto en Jira')
@@ -1215,11 +1283,10 @@ async function labDialog(lab) {
     + '<p class="full error" id="lab-error" role="alert"></p></form>', true)
   const form = $('#lab-form')
   if (lab) form.elements.project.readOnly = true
-  if (!lab && !showTeam && teamId) form.elements.teamId?.remove()
-  if (!lab && !canCreateInTeam) form.querySelector('[type=submit]').disabled = true
+  if (!lab) bindProjectCreation(form, canCreateInTeam, { separateName: true })
   $('#use-example-allure').onclick = () => { form.elements.allureUrl.value = exampleAllure }
   bind(form, async () => {
-    const values = data(form)
+    const values = lab ? data(form) : resolveProjectSelection(form, data(form), { separateName: true })
     if (lab) delete values.project
     const response = await api('/functional-labs' + (lab ? '/' + lab.id : ''),
       { method: lab ? 'PUT' : 'POST', data: values })
@@ -1250,7 +1317,17 @@ function renderLab(lab) {
     else counts.pending++
     return counts
   }, { approved: 0, failed: 0, blocked: 0, pending: 0 })
+  const totalCount = lab.cases.length
   const executedCount = lab.cases.filter(item => Number(item.evidenceCount) > 0).length
+  const percentage = count => totalCount ? Math.round(count * 100 / totalCount) : 0
+  const summaryStats = [
+    ['all', 'Casos totales', totalCount],
+    ['executed', 'Casos ejecutados', executedCount, percentage(executedCount)],
+    ['Aprobado', 'Pasados', outcomeCounts.approved, percentage(outcomeCounts.approved)],
+    ['Fallido', 'Fallidos', outcomeCounts.failed, percentage(outcomeCounts.failed)],
+    ['Bloqueado', 'Bloqueados', outcomeCounts.blocked, percentage(outcomeCounts.blocked)],
+    ['Pendiente', 'Pendientes', outcomeCounts.pending, percentage(outcomeCounts.pending)]
+  ]
   const visibleCases = lab.cases.map((item, index) => ({ item, index }))
     .filter(({ item }) => matrixCaseFilter === 'all' || (matrixCaseFilter === 'executed'
       ? Number(item.evidenceCount) > 0 : item.outcome === matrixCaseFilter))
@@ -1282,13 +1359,13 @@ function renderLab(lab) {
   main.innerHTML = heading(escape(lab.cycle), 'Proyecto ' + escape(lab.project),
     '<button id="back-labs" class="action-highlight">Volver a laboratorios</button>')
     + '<section class="panel"><h2>Resumen de ejecución de la matriz</h2><dl class="dashboard-stats matrix-summary">'
-    + [['all', 'Casos totales', lab.cases.length], ['executed', 'Casos ejecutados', executedCount], ['Aprobado', 'Pasados', outcomeCounts.approved],
-      ['Fallido', 'Fallidos', outcomeCounts.failed], ['Bloqueado', 'Bloqueados', outcomeCounts.blocked],
-      ['Pendiente', 'Pendientes', outcomeCounts.pending]]
-      .map(([filter, label, value]) => '<div class="panel matrix-summary-card matrix-stat-' + filter
+    + summaryStats
+      .map(([filter, label, value, percent]) => '<div class="panel matrix-summary-card matrix-stat-' + filter
         + (matrixCaseFilter === filter ? ' selected' : '') + '"><dt>'
         + '<button type="button" class="matrix-stat-button" data-matrix-filter="' + filter + '" aria-pressed="'
-        + (matrixCaseFilter === filter) + '"><span>' + label + '</span><strong>' + value + '</strong></button></dt></div>').join('')
+        + (matrixCaseFilter === filter) + '"><span>' + label + '</span><strong>' + value
+        + (percent === undefined ? '' : '<small class="matrix-stat-percent">' + percent + '%</small>')
+        + '</strong></button></dt></div>').join('')
     + '</dl></section>'
     + '<section class="panel functional-matrix"><div class="heading"><h2>Matriz de prueba</h2><div class="actions">'
     + jiraProjectAnchor(lab.jiraProjectUrl) + allureAnchor(lab.allureUrl)
@@ -2573,10 +2650,12 @@ function editor(item, matrixCase) {
   const entry = (name, settings, choices) => control(name, initial[name], choices, settings)
   openDialog(item ? 'Revisar evidencia' : 'Nueva evidencia', '<div class="dialog-body editor"><section>'
     + '<div class="preview" id="picture" tabindex="0"><p id="picture-empty">' + icon('image') + (item && !hasImage
-      ? 'Esta evidencia no tiene imagen adjunta.' : 'Toma una foto o selecciona un archivo.') + '</p><video id="video" playsinline autoplay muted hidden></video><canvas id="preview" aria-label="Vista previa de la evidencia" hidden></canvas></div>'
+      ? 'Esta evidencia no tiene imagen adjunta.' : 'Toma una foto o selecciona un archivo.') + '</p><video id="video" playsinline autoplay muted hidden></video><canvas id="preview" aria-label="Vista previa de la evidencia" hidden></canvas>'
+    + (item?.hasPrimaryImage && editable ? '<button type="button" id="remove-primary-image" class="evidence-image-delete" aria-label="Eliminar foto" title="Eliminar foto">' + icon('trash') + '</button>' : '')
+    + '</div>'
     + (item && hasImage ? '<a href="' + imageLink(item.id, 'original') + '" target="_blank" rel="noopener">Ver imagen original</a>' : '')
     + (editable ? '<p class="helper">Haz clic aquí y pega una captura con Ctrl+V o Cmd+V. Puedes agregar hasta 5 fotos a esta evidencia.</p>'
-      + '<div id="evidence-gallery" class="evidence-gallery">' + (item?.images || []).map((image, index) => '<a href="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/original" target="_blank" rel="noopener" aria-label="Foto ' + (index + 2) + '"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 2) + '"></a>').join('') + '</div>' : '')
+      + '<div id="evidence-gallery" class="evidence-gallery"></div>' : '')
     + (!editable ? '' : '<div class="actions">'
       + (!item ? '<button id="camera">' + icon('camera') + 'Usar cámara</button><button id="take" hidden>Tomar foto</button><button id="stop-camera" hidden>Cerrar cámara</button>' : '')
       + '<button id="browse">Subir fotos</button><input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden><input type="file" id="capture" accept="image/*" capture="environment" hidden>'
@@ -2633,7 +2712,7 @@ function editor(item, matrixCase) {
   let source
   let original
   const queuedImages = []
-  const initialImageCount = item ? (item.hasPrimaryImage ? 1 : 0) + (item.images?.length || 0) : 0
+  let initialImageCount = item ? (item.hasPrimaryImage ? 1 : 0) + (item.images?.length || 0) : 0
   let stream
   let angle = 0
   let changed = false
@@ -2666,13 +2745,30 @@ function editor(item, matrixCase) {
 
   function renderEvidenceGallery() {
     const gallery = $('#evidence-gallery', dialog)
-    const existingCount = item?.images?.length || 0
-    gallery.innerHTML = queuedImages.map((image, index) => '<div class="evidence-gallery-item"><img src="' + image.url + '" alt="Foto agregada"><button type="button" data-remove-image="' + index + '">Quitar</button></div>').join('')
-      + (item?.images || []).map((image, index) => '<a href="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/original" target="_blank" rel="noopener"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 2) + '"></a>').join('')
+    if (!gallery) return
+    gallery.innerHTML = queuedImages.map((image, index) => '<div class="evidence-gallery-item"><img src="' + image.url + '" alt="Foto agregada"><button type="button" class="evidence-image-delete" data-remove-image="' + index + '" aria-label="Eliminar foto" title="Eliminar foto">' + icon('trash') + '</button></div>').join('')
+      + (item?.images || []).map((image, index) => '<div class="evidence-gallery-item"><a href="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/original" target="_blank" rel="noopener" aria-label="Foto ' + (index + 2) + '"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 2) + '"></a><button type="button" class="evidence-image-delete" data-stored-image="' + escape(image.id) + '" aria-label="Eliminar foto" title="Eliminar foto">' + icon('trash') + '</button></div>').join('')
     gallery.querySelectorAll('[data-remove-image]').forEach(button => { button.onclick = () => {
       const removed = queuedImages.splice(Number(button.dataset.removeImage), 1)[0]
       URL.revokeObjectURL(removed.url)
       renderEvidenceGallery()
+    } })
+    gallery.querySelectorAll('[data-stored-image]').forEach(button => { button.onclick = async () => {
+      const message = user?.language === 'en' ? 'Delete this photo from the evidence?'
+        : user?.language === 'ja' ? 'この証拠から写真を削除しますか？' : '¿Eliminar esta foto de la evidencia?'
+      if (!window.confirm(message)) return
+      button.disabled = true
+      try {
+        const response = await api('/evidences/' + item.id + '/images/' + button.dataset.storedImage, { method: 'DELETE' })
+        item.images = item.images.filter(image => image.id !== button.dataset.storedImage)
+        item.revision = response.revision
+        initialImageCount--
+        renderEvidenceGallery()
+        status.textContent = 'Foto eliminada de la evidencia.'
+      } catch (error) {
+        button.disabled = false
+        status.textContent = error.message
+      }
     } })
     const remaining = 5 - storedImageCount() - queuedImages.length
     $('#browse').disabled = remaining <= 0
@@ -2757,6 +2853,40 @@ function editor(item, matrixCase) {
   }).then(blob => { if (live && !sourceRevision) return setSource(blob, false) }).catch(error => {
     if (live && !source) status.textContent = error.message
   })
+
+  const removePrimaryImage = $('#remove-primary-image', dialog)
+  if (removePrimaryImage) removePrimaryImage.onclick = async () => {
+    const message = user?.language === 'en' ? 'Delete this photo from the evidence?'
+      : user?.language === 'ja' ? 'この証拠から写真を削除しますか？' : '¿Eliminar esta foto de la evidencia?'
+    if (!window.confirm(message)) return
+    removePrimaryImage.disabled = true
+    try {
+      const response = await api('/evidences/' + item.id + '/image', { method: 'DELETE' })
+      item.hasPrimaryImage = false
+      item.hasImage = Boolean(item.images?.length)
+      item.revision = response.revision
+      initialImageCount--
+      source = undefined
+      original = undefined
+      changed = false
+      masks = []
+      sourceRevision++
+      frameRevision++
+      canvas.hidden = true
+      $('#picture-empty', dialog).hidden = false
+      $('#picture-empty', dialog).textContent = item.images?.length
+        ? 'Foto principal eliminada. Abre una miniatura para ver las otras fotos.'
+        : 'Esta evidencia no tiene imagen adjunta.'
+      $('#image-tools', dialog).hidden = true
+      $('#reset-original', dialog)?.remove()
+      removePrimaryImage.remove()
+      status.textContent = 'Foto eliminada de la evidencia.'
+      toast('Foto eliminada de la evidencia.')
+    } catch (error) {
+      removePrimaryImage.disabled = false
+      status.textContent = error.message
+    }
+  }
 
   if (!editable) return
   const templateSelect = $('[name="ocrTemplate"]', dialog)

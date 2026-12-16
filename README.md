@@ -132,7 +132,7 @@ Al registrar o editar una evidencia web, puedes seleccionar **Loyalty members vi
 
 ## Pruebas no funcionales
 
-Cada prueba no funcional de un proyecto tiene una ejecución y usa **k6**. Nace **Pendiente** y se puede cerrar una vez como **Ejecutado** o **Fallado**. Abre la prueba por su nombre para ver el estado, editar sus observaciones o adjuntar un reporte HTML si aún no tiene uno. Desde la lista y el detalle puedes ver el reporte o descargar el archivo original.
+Cada prueba no funcional de un proyecto tiene una ejecución y usa **k6**. Al crearla, puedes seleccionar un proyecto existente o crear uno nuevo y asignarlo a un team; sus miembros son quienes podrán verlo. El mismo catálogo de proyectos se usa en Funcionales y No Funcionales. La prueba nace **Pendiente** y se puede cerrar una vez como **Ejecutado** o **Fallado**. Abre la prueba por su nombre para ver el estado, editar sus observaciones o adjuntar un reporte HTML si aún no tiene uno. Desde la lista y el detalle puedes ver el reporte o descargar el archivo original.
 
 La migración `004-non-functional-detail` agrega la herramienta y las observaciones. Los resultados anteriores **Aprobado** y **Fallido** se convierten en **Ejecutado** y **Fallado**, respectivamente. Los registros bloqueados quedan pendientes.
 

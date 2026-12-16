@@ -1711,7 +1711,7 @@ app.post('/api/test-records/:section', edit, htmlReport, async (req, res) => {
   const notes = nonFunctional ? matrixText(observations ?? '', 'Observaciones', 4000) : ''
   const report = sealTestReport(req.file, id)
   await transaction(async db => {
-    const projectId = await accessibleProjectId(db, req, projectName, teamId, { allowCreate: false })
+    const projectId = await accessibleProjectId(db, req, projectName, teamId, { allowCreate: nonFunctional })
     if (nonFunctional) {
       const [[existing]] = await db.execute(`SELECT id FROM qa_test_records
         WHERE section='non-functional' AND project_id=? AND name=? LIMIT 1 FOR UPDATE`, [projectId, testName])
@@ -1909,6 +1909,50 @@ app.get('/api/evidences/:id/images/:imageId/:version', async (req, res) => {
   if (!row) fail(404, 'Imagen no encontrada.')
   await audit(pool, req.user.id, 'evidence.image.' + version, id)
   res.type(version === 'original' ? row.mime : 'image/jpeg').send(open(row.content, imageId + ':' + version))
+})
+
+app.delete('/api/evidences/:id/image', edit, async (req, res) => {
+  const { id } = req.params
+  if (!uuid(id)) fail(404, 'Imagen no encontrada.')
+  const revision = await transaction(async db => {
+    await requireEvidenceAccess(req, id, db)
+    const [[row]] = await db.execute('SELECT original,payload,revision FROM qa_evidence WHERE id=? FOR UPDATE', [id])
+    if (!row?.original) fail(404, 'Imagen no encontrada.')
+    const payload = JSON.parse(open(row.payload, id + ':payload'))
+    payload.masks = []
+    const nextRevision = Number(row.revision) + 1
+    await db.execute('UPDATE qa_evidence SET original=NULL,adjusted=NULL,mime=NULL,payload=?,revision=? WHERE id=?',
+      [seal(JSON.stringify(payload), id + ':payload'), nextRevision, id])
+    await audit(db, req.user.id, 'evidence.image.delete', id)
+    await notify(db, req.user.id, 'Foto eliminada de la evidencia')
+    return nextRevision
+  })
+  res.json({ revision })
+})
+
+app.delete('/api/evidences/:id/images/:imageId', edit, async (req, res) => {
+  const { id, imageId } = req.params
+  if (!uuid(id) || !uuid(imageId)) fail(404, 'Imagen no encontrada.')
+  const revision = await transaction(async db => {
+    await requireEvidenceAccess(req, id, db)
+    const [[evidenceRow]] = await db.execute('SELECT revision FROM qa_evidence WHERE id=? FOR UPDATE', [id])
+    if (!evidenceRow) fail(404, 'Evidencia no encontrada.')
+    const [[row]] = await db.execute('SELECT position FROM qa_evidence_images WHERE id=? AND evidence_id=? FOR UPDATE',
+      [imageId, id])
+    if (!row) fail(404, 'Imagen no encontrada.')
+    await db.execute('DELETE FROM qa_evidence_images WHERE id=? AND evidence_id=?', [imageId, id])
+    await db.execute('UPDATE qa_evidence_images SET position=position+10 WHERE evidence_id=?', [id])
+    const [remaining] = await db.execute('SELECT id FROM qa_evidence_images WHERE evidence_id=? ORDER BY position', [id])
+    for (const [index, image] of remaining.entries()) {
+      await db.execute('UPDATE qa_evidence_images SET position=? WHERE id=?', [index + 1, image.id])
+    }
+    const nextRevision = Number(evidenceRow.revision) + 1
+    await db.execute('UPDATE qa_evidence SET revision=? WHERE id=?', [nextRevision, id])
+    await audit(db, req.user.id, 'evidence.image.delete', id)
+    await notify(db, req.user.id, 'Foto eliminada de la evidencia')
+    return nextRevision
+  })
+  res.json({ revision })
 })
 
 app.get('/api/evidences/:id/attachment', async (req, res) => {

@@ -130,6 +130,7 @@ textarea { resize: vertical; min-height: 90px; }
 .matrix-stat-button strong { font-size: 1.65rem; }
 .matrix-summary .matrix-stat-button span { color: inherit; font-size: .72rem; font-weight: 650; line-height: 1.15; }
 .matrix-summary .matrix-stat-button strong { font-size: 1.3rem; line-height: 1.1; }
+.matrix-summary .matrix-stat-percent { display: inline; margin-left: 4px; font-size: .62em; font-weight: 500; opacity: .8; }
 .business-function-analytics > .helper { margin: 5px 0 16px; }
 .business-function-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
 .business-function-chart { min-width: 0; }
@@ -201,12 +202,15 @@ dialog.narrow { max-width: 530px; }
 .editor { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; }
 .editor section, .editor form, .stack { display: grid; gap: 11px; }
 .editor form h3 { margin-top: 7px; color: var(--green); }
-.preview { background: #edf2ee; min-height: 180px; padding: 12px; border: 1px dashed #afc6b5; border-radius: 10px; display: grid; place-items: center; text-align: center; }
+.preview { position: relative; background: #edf2ee; min-height: 180px; padding: 12px; border: 1px dashed #afc6b5; border-radius: 10px; display: grid; place-items: center; text-align: center; }
 .preview canvas, .preview video, .preview img { display: block; max-width: 100%; max-height: 440px; height: auto; object-fit: contain; }
 .evidence-gallery { display: flex; flex-wrap: wrap; gap: 8px; }
-.evidence-gallery-item { display: grid; gap: 4px; }
+.evidence-gallery-item { position: relative; display: grid; gap: 4px; }
 .evidence-gallery img { width: 78px; height: 78px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
-.evidence-gallery button { padding: 4px 7px; font-size: .75rem; }
+.evidence-image-delete { position: absolute; top: 5px; right: 5px; z-index: 1; min-width: 26px; min-height: 26px; width: 26px; height: 26px; padding: 3px; border: 0; border-radius: 50%; background: #fff; color: #962f2b; box-shadow: 0 1px 5px #172c2555; }
+.evidence-image-delete:hover { background: #fff0ee; color: #7b211d; }
+.evidence-image-delete svg { width: 15px; height: 15px; }
+.preview .evidence-image-delete { top: 8px; right: 8px; }
 .masking { touch-action: none; cursor: crosshair; }
 .controls { padding: 9px; background: #f6f8f6; border-radius: 8px; }
 .controls summary, details summary { cursor: pointer; font-weight: 650; }
