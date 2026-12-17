@@ -13,6 +13,7 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 ## Estado de caso de matriz
 
 - La combinación ID de caso + variante es única dentro del laboratorio (`UNIQUE(lab_id, case_id, variant)`); el mismo ID puede existir en otro laboratorio. La variante del caso se puede editar aunque tenga evidencias: si no existe ya esa combinación en otro caso del laboratorio, el cambio se propaga a todas sus evidencias vinculadas y se consolidan ejecuciones con el mismo código. Las evidencias se pueden editar individualmente después; las nuevas heredan la variante actual del caso. El ID del caso sigue bloqueado cuando existen evidencias vinculadas. Fecha: 2026-12-14. Motivo: permitir corregir y asignar variantes a todo el historial vinculado sin romper su asociación.
+- Se puede copiar un caso desde la matriz para crear otro en el mismo laboratorio. La copia inicia con los campos editables del caso original, incluido el ID, pero con la variante vacía; no copia evidencias ni el vínculo Jira. Fecha: 2026-12-16. Motivo: reutilizar los datos del caso base al crear variantes sin replicar su historial de ejecución.
 - Fallido: basta una evidencia Fallida.
 - Bloqueado: si no hay evidencias Fallidas, basta una evidencia Bloqueada.
 - Aprobado: existe al menos una evidencia y todas están Aprobadas y Confirmadas.

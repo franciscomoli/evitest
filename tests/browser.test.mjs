@@ -921,3 +921,65 @@ test('las plantillas OCR, el idioma y los filtros de calidad del Dashboard funci
   await checkQualityMetric('blocked', [[fixture.operations, 0, 0, 1, 0, 0]])
   await checkQualityMetric('pendingCases', [[fixture.sales, 0, 0, 0, 1, 0]])
 })
+
+test('copiar un caso precarga sus campos y deja vacía la variante para crear una copia editable', async () => {
+  await webdriver(session + '/cookie', 'DELETE')
+  await webdriver(session + '/url', 'POST', { url: origin })
+  await login('admin@evitest.test', 'EvitestDemo2026!')
+
+  const project = 'Proyecto copia ' + randomUUID()
+  const cycle = 'Laboratorio copia ' + randomUUID()
+  const sourceCaseId = 'TC-COPY-SOURCE'
+  const lab = await evaluate(`const teams = await (await fetch('/api/teams')).json();
+    const response = await fetch('/api/functional-labs', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: arguments[0], cycle: arguments[1], teamId: teams[0].id }) });
+    const createdLab = await response.json();
+    if (!response.ok) throw new Error(createdLab.error || 'No se pudo crear el laboratorio de prueba.');
+    const createdCase = await fetch('/api/functional-labs/' + createdLab.id + '/cases', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ caseId: arguments[2], variant: 'S01', name: 'Ingreso titular',
+        businessFunction: 'Ventas', emailTemplate: 'Confirmación POS', channel: 'Web',
+        steps: 'Ingresar datos y confirmar', expected: 'La compra queda registrada' }) });
+    const caseBody = await createdCase.json();
+    if (!createdCase.ok) throw new Error(caseBody.error || 'No se pudo crear el caso original.');
+    return { id: createdLab.id, caseId: caseBody.id };`, project, cycle, sourceCaseId)
+
+  await click('[data-view=functional]')
+  await evaluate(`document.querySelector('#back-labs')?.click()`)
+  await shown('#functional-search')
+  await until(() => visible('[data-lab="' + lab.id + '"]'), 'El laboratorio de copia no apareció en la lista')
+  await click('[data-lab="' + lab.id + '"]')
+  await heading(cycle)
+  await shown('[data-case-copy]')
+  await click('[data-case-copy]')
+  await shown('#case-form')
+  assert.deepEqual(await evaluate(`const form = document.querySelector('#case-form');
+    return ['caseId', 'variant', 'name', 'businessFunction', 'emailTemplate', 'channel', 'steps', 'expected']
+      .map(name => [name, form.elements[name].value]);`), [
+    ['caseId', sourceCaseId], ['variant', ''], ['name', 'Ingreso titular'], ['businessFunction', 'Ventas'],
+    ['emailTemplate', 'Confirmación POS'], ['channel', 'Web'], ['steps', 'Ingresar datos y confirmar'],
+    ['expected', 'La compra queda registrada']
+  ])
+
+  const copyCaseId = 'TC-COPY-NEW-' + randomUUID().slice(0, 8)
+  for (const [name, value] of Object.entries({ caseId: copyCaseId, variant: 'P01', name: 'Ingreso Prime',
+    businessFunction: 'Atención preferente', emailTemplate: 'Confirmación Prime', channel: 'App',
+    steps: 'Ingresar como Prime y confirmar', expected: 'La compra Prime queda registrada' })) {
+    await interact('#case-form [name=' + name + ']', 'clear', {})
+    await type('#case-form [name=' + name + ']', value)
+  }
+  await click('#case-form button.primary')
+  const detail = await until(async () => {
+    const result = await evaluate(`const response = await fetch('/api/functional-labs/' + arguments[0]);
+      return response.json();`, lab.id)
+    return result.cases?.length === 2 ? result : false
+  }, 'La copia del caso no apareció en la matriz')
+  const source = detail.cases.find(item => item.id === lab.caseId)
+  const copy = detail.cases.find(item => item.caseId === copyCaseId)
+  assert.equal(source.variant, 'S01')
+  assert.equal(source.name, 'Ingreso titular')
+  assert.deepEqual([copy.variant, copy.name, copy.businessFunction, copy.emailTemplate, copy.channel,
+    copy.steps, copy.expected, Number(copy.evidenceCount)], ['P01', 'Ingreso Prime', 'Atención preferente',
+    'Confirmación Prime', 'App', 'Ingresar como Prime y confirmar', 'La compra Prime queda registrada', 0])
+})

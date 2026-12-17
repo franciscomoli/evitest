@@ -239,7 +239,7 @@ const english = {
   'Función de negocio': 'Business function', 'Template de correo': 'Email template', 'Canal': 'Channel',
   'URL del ticket en Jira': 'Jira ticket URL', 'URL del proyecto en Jira': 'Jira project URL',
   'Resultado esperado': 'Expected result', 'Pasos': 'Steps', 'Guardar caso': 'Save case', 'Agregar caso': 'Add case',
-  'Editar caso': 'Edit case',
+  'Editar caso': 'Edit case', 'Copiar': 'Copy', 'Copiar caso': 'Copy test case', 'Crear copia': 'Create copy',
   'El ID de caso identifica las evidencias vinculadas y no se puede cambiar mientras tenga evidencias.': 'The case ID identifies linked evidence and cannot be changed while evidence is linked.',
   'Nombre del caso': 'Case name', 'Nombre del laboratorio': 'Lab name',
   'Ciclo': 'Cycle', 'Volver a laboratorios': 'Back to labs', 'Nuevo laboratorio': 'New lab',
@@ -425,6 +425,7 @@ const japanese = {
   'Template de correo': 'メールテンプレート', 'Canal': 'チャネル', 'URL del ticket en Jira': 'JiraチケットURL',
   'URL del proyecto en Jira': 'JiraプロジェクトURL', 'Resultado esperado': '期待される結果', 'Pasos': '手順',
   'Guardar caso': 'ケースを保存', 'Agregar caso': 'ケースを追加', 'Editar caso': 'ケースを編集',
+  'Copiar': 'コピー', 'Copiar caso': 'テストケースをコピー', 'Crear copia': 'コピーを作成',
   'El ID de caso identifica las evidencias vinculadas y no se puede cambiar mientras tenga evidencias.': 'ケースIDは関連付けられた証拠を特定するため、証拠がある場合は変更できません。',
   'Nombre del caso': 'ケース名',
   'Selecciona un laboratorio': 'ラボを選択', 'Selecciona entre 1 y 5 imágenes.': '画像を1〜5枚選択してください。',
@@ -1350,6 +1351,7 @@ function renderLab(lab) {
     + escape(item.name) + '</button>' + (item.jiraIssueUrl ? '<small>' + externalAnchor(item.jiraIssueUrl, 'Ver tarea Jira') + '</small>' : '')
     + (item.jiraTicketUrl && item.jiraTicketUrl !== item.jiraIssueUrl
       ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
+    + (canEdit() ? '<div><button type="button" class="case-copy-button" data-case-copy="' + index + '">Copiar caso</button></div>' : '')
     + '</td><td data-label="Estado">' + pill(item.outcome) + '</td><td data-label="Evidencias">' + (item.evidenceCount
       ? '<button type="button" class="evidence-view-button" data-case-evidence="' + index
         + '"><span>Ver evidencias</span><span class="evidence-view-count">(' + item.evidenceCount + ')</span></button>' : '0')
@@ -1397,6 +1399,13 @@ function renderLab(lab) {
   $('#new-case').onclick = () => caseDialog(lab)
   for (const button of $$('[data-case-upload]')) button.onclick = () => attachMatrixEvidence(lab, lab.cases[button.dataset.caseUpload])
   for (const button of $$('[data-case-edit]')) button.onclick = () => caseDialog(lab, lab.cases[button.dataset.caseEdit])
+  for (const button of $$('[data-case-copy]')) {
+    button.onclick = () => {
+      const source = lab.cases[button.dataset.caseCopy]
+      caseDialog(lab, { ...source, id: undefined, variant: '', evidenceCount: 0,
+        jiraTicketUrl: '', jiraIssueUrl: '', jiraIssueKey: '', jiraSyncStatus: undefined, jiraSyncError: undefined })
+    }
+  }
   for (const button of $$('[data-case-jira]')) button.onclick = async () => {
     const item = lab.cases[button.dataset.caseJira]
     button.disabled = true
@@ -1507,8 +1516,9 @@ function caseDialog(lab, item, onCreate) {
     bindCaseEvidence(lab, item)
     return
   }
-  const editing = Boolean(item)
-  openDialog(item ? 'Editar caso' : 'Agregar caso', '<form class="dialog-body grid" id="case-form">'
+  const editing = Boolean(item?.id)
+  const copying = Boolean(item && !editing)
+  openDialog(editing ? 'Editar caso' : copying ? 'Copiar caso' : 'Agregar caso', '<form class="dialog-body grid" id="case-form">'
     + control('caseId', item?.caseId, undefined, { required: true }) + control('variant', item?.variant)
     + control('name', item?.name, undefined, { label: 'Nombre del caso', required: true, full: true })
     + control('businessFunction', item?.businessFunction, undefined, { label: 'Función de negocio' })
@@ -1517,7 +1527,8 @@ function caseDialog(lab, item, onCreate) {
     + jiraTicketField(item?.jiraTicketUrl)
     + control('steps', item?.steps, undefined, { label: 'Pasos', type: 'textarea', full: true })
     + control('expected', item?.expected, undefined, { label: 'Resultado esperado', type: 'textarea', full: true })
-    + '<div class="actions full">' + caseEvidenceAction(item) + '<button class="primary">Guardar caso</button></div>'
+    + '<div class="actions full">' + caseEvidenceAction(editing ? item : undefined)
+    + '<button class="primary">' + (copying ? 'Crear copia' : 'Guardar caso') + '</button></div>'
     + '<p class="full error" id="case-error" role="alert"></p></form>', true)
   const form = $('#case-form')
   bindCaseEvidence(lab, item)
