@@ -3,6 +3,7 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
 const main = $('#main')
 const modal = $('#modal')
 const dialog = $('#dialog-content')
+const imageViewer = $('#evidence-image-viewer')
 const roles = { admin: 'Administrador', editor: 'Editor QA', viewer: 'Lector' }
 const views = { dashboard: 'Dashboard', evidences: 'Evidencias', functional: 'Pruebas funcionales',
   nonFunctional: 'No Funcionales', security: 'Seguridad',
@@ -18,6 +19,10 @@ const fields = {
   testUser: 'Usuario de prueba', observations: 'Observaciones', memberid: 'Member ID'
 }
 const english = {
+  'Vista previa de evidencias': 'Evidence preview', 'Imagen anterior': 'Previous image',
+  'Imagen siguiente': 'Next image', 'Todas las evidencias': 'All evidence images',
+  'Abrir vista previa de imágenes': 'Open image preview', 'Abrir foto': 'Open photo',
+  'Ver imagen': 'View image', 'Ver imagen original': 'View original image', 'Evidencia': 'Evidence', 'Cerrar': 'Close',
   'Calidad por función de negocio': 'Quality by business function',
   'Estado actual de casos por función. Los filtros de proyecto y laboratorio aplican; las fechas no alteran la matriz.':
     'Current case status by function. Project and lab filters apply; dates do not change matrix status.',
@@ -267,6 +272,10 @@ const english = {
   'Sin variante': 'No variant', 'No se encontraron resultados.': 'No results found.'
 }
 const japanese = {
+  'Vista previa de evidencias': '証拠のプレビュー', 'Imagen anterior': '前の画像',
+  'Imagen siguiente': '次の画像', 'Todas las evidencias': 'すべての証拠画像',
+  'Abrir vista previa de imágenes': '画像プレビューを開く', 'Abrir foto': '写真を開く',
+  'Ver imagen': '画像を表示', 'Ver imagen original': '元の画像を表示', 'Evidencia': '証拠', 'Cerrar': '閉じる',
   'Calidad por función de negocio': '業務機能別の品質',
   'Estado actual de casos por función. Los filtros de proyecto y laboratorio aplican; las fechas no alteran la matriz.':
     '業務機能ごとの現在のケース状態です。プロジェクトとラボのフィルターが適用されます。日付はマトリックスの状態に影響しません。',
@@ -736,11 +745,61 @@ for (const button of $$('[data-view]')) button.onclick = () => {
 }
 
 function closeDialog() {
+  closeImageViewer()
   cleanup?.()
   cleanup = undefined
   if (modal.open) modal.close()
   dialog.replaceChildren()
 }
+
+function closeImageViewer() {
+  if (imageViewer.open) imageViewer.close()
+  imageViewer.replaceChildren()
+}
+
+function showEvidenceImages(images, startIndex = 0) {
+  if (!images.length) return
+  let current = Math.max(0, Math.min(startIndex, images.length - 1))
+  const render = () => {
+    const image = images[current]
+    imageViewer.innerHTML = '<header class="evidence-viewer-head"><h2>Vista previa de evidencias</h2>'
+      + '<button type="button" class="icon-button" data-viewer-close aria-label="Cerrar">' + icon('close') + '</button></header>'
+      + '<div class="evidence-viewer-stage"><button type="button" data-viewer-prev aria-label="Imagen anterior"'
+      + (images.length < 2 ? ' disabled' : '') + '>‹</button><img src="' + escape(image.src) + '" alt="Evidencia '
+      + (current + 1) + ' de ' + images.length + '"><button type="button" data-viewer-next aria-label="Imagen siguiente"'
+      + (images.length < 2 ? ' disabled' : '') + '>›</button></div>'
+      + '<p class="evidence-viewer-count">' + (current + 1) + ' / ' + images.length + '</p>'
+      + (image.originalSrc ? '<p class="evidence-viewer-original"><a href="' + escape(image.originalSrc)
+        + '" target="_blank" rel="noopener">Ver imagen original</a></p>' : '')
+      + (images.length > 1 ? '<nav class="evidence-viewer-thumbnails" aria-label="Todas las evidencias">'
+        + images.map((entry, index) => '<button type="button" data-viewer-image="' + index + '" aria-label="Ver imagen '
+          + (index + 1) + '" aria-current="' + (index === current) + '"><img src="' + escape(entry.src) + '" alt=""></button>').join('')
+        + '</nav>' : '')
+    imageViewer.querySelector('[data-viewer-close]').onclick = closeImageViewer
+    imageViewer.querySelector('[data-viewer-prev]').onclick = () => { current = (current - 1 + images.length) % images.length; render() }
+    imageViewer.querySelector('[data-viewer-next]').onclick = () => { current = (current + 1) % images.length; render() }
+    imageViewer.querySelectorAll('[data-viewer-image]').forEach(button => {
+      button.onclick = () => { current = Number(button.dataset.viewerImage); render() }
+    })
+  }
+  render()
+  if (!imageViewer.open) imageViewer.showModal()
+  imageViewer.focus({ preventScroll: true })
+}
+
+imageViewer.addEventListener('keydown', event => {
+  if (event.key === 'ArrowLeft' && imageViewer.open) {
+    event.preventDefault()
+    imageViewer.querySelector('[data-viewer-prev]')?.click()
+  } else if (event.key === 'ArrowRight' && imageViewer.open) {
+    event.preventDefault()
+    imageViewer.querySelector('[data-viewer-next]')?.click()
+  }
+})
+imageViewer.addEventListener('click', event => {
+  if (event.target === imageViewer) closeImageViewer()
+})
+imageViewer.addEventListener('close', () => imageViewer.replaceChildren())
 modal.addEventListener('cancel', event => {
   event.preventDefault()
   closeDialog()
@@ -2724,6 +2783,11 @@ function editor(item, matrixCase) {
     form.elements.time.value = now.toTimeString().slice(0, 5)
   }
   const canvas = $('#preview')
+  if (item && hasImage) {
+    canvas.tabIndex = 0
+    canvas.setAttribute('role', 'button')
+    canvas.title = 'Abrir vista previa de imágenes'
+  }
   const video = $('#video')
   const status = $('#image-status')
   const clean = document.createElement('canvas')
@@ -2743,6 +2807,27 @@ function editor(item, matrixCase) {
   let masks = (item?.masks || []).map(mask => ({ ...mask }))
   let maskMode = false
   let pointerStart
+
+  function storedEvidenceImages() {
+    const images = []
+    if (item?.hasPrimaryImage) images.push({ src: imageLink(item.id, 'adjusted'), originalSrc: imageLink(item.id, 'original') })
+    for (const image of item?.images || []) {
+      const base = '/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id)
+      images.push({ src: base + '/adjusted', originalSrc: base + '/original' })
+    }
+    return images
+  }
+
+  if (item && hasImage) {
+    const openPreview = () => { if (!maskMode) showEvidenceImages(storedEvidenceImages()) }
+    canvas.onclick = openPreview
+    canvas.onkeydown = event => {
+      if ((event.key === 'Enter' || event.key === ' ') && !maskMode) {
+        event.preventDefault()
+        openPreview()
+      }
+    }
+  }
 
   function storedImageCount() {
     return item ? initialImageCount : (original ? 1 : 0)
@@ -2768,7 +2853,9 @@ function editor(item, matrixCase) {
     const gallery = $('#evidence-gallery', dialog)
     if (!gallery) return
     gallery.innerHTML = queuedImages.map((image, index) => '<div class="evidence-gallery-item"><img src="' + image.url + '" alt="Foto agregada"><button type="button" class="evidence-image-delete" data-remove-image="' + index + '" aria-label="Eliminar foto" title="Eliminar foto">' + icon('trash') + '</button></div>').join('')
-      + (item?.images || []).map((image, index) => '<div class="evidence-gallery-item"><a href="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/original" target="_blank" rel="noopener" aria-label="Foto ' + (index + 2) + '"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 2) + '"></a><button type="button" class="evidence-image-delete" data-stored-image="' + escape(image.id) + '" aria-label="Eliminar foto" title="Eliminar foto">' + icon('trash') + '</button></div>').join('')
+      + (item?.images || []).map((image, index) => '<div class="evidence-gallery-item"><button type="button" class="evidence-gallery-open" data-preview-image="' + (item.hasPrimaryImage ? index + 1 : index) + '" aria-label="Abrir foto ' + (index + 1) + '"><img src="/api/evidences/' + encodeURIComponent(item.id) + '/images/' + encodeURIComponent(image.id) + '/adjusted" alt="Foto ' + (index + 1) + '"></button><button type="button" class="evidence-image-delete" data-stored-image="' + escape(image.id) + '" aria-label="Eliminar foto" title="Eliminar foto">' + icon('trash') + '</button></div>').join('')
+    gallery.querySelectorAll('[data-preview-image]').forEach(button => { button.onclick = () =>
+      showEvidenceImages(storedEvidenceImages(), Number(button.dataset.previewImage)) })
     gallery.querySelectorAll('[data-remove-image]').forEach(button => { button.onclick = () => {
       const removed = queuedImages.splice(Number(button.dataset.removeImage), 1)[0]
       URL.revokeObjectURL(removed.url)

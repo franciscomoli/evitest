@@ -27,6 +27,7 @@ Registro breve de decisiones que conviene preservar al continuar EviTest. Si una
 - El original de una foto se conserva al editarla; una imagen filtrada se guarda como versión ajustada.
 - Una evidencia web puede contener hasta cinco imágenes: una imagen principal compatible con el esquema existente y hasta cuatro fotos adicionales cifradas en `qa_evidence_images`. Se pueden seleccionar varias o pegar capturas desde el portapapeles; agregar fotos a una evidencia sincronizada reactiva la actualización del mismo ticket Jira. En los reportes Word las fotos adicionales respetan la misma selección de privacidad.
 - En el editor web, los usuarios con permiso de edición pueden eliminar una imagen principal o adicional de forma individual desde su vista previa o miniatura; esto conserva el registro de evidencia y sus datos.
+- Las fotos guardadas de una evidencia se pueden abrir en un visor tipo carrusel desde la imagen principal o una miniatura; el visor recorre la foto principal y las adicionales mediante controles, miniaturas y flechas del teclado, manteniendo los recursos bajo rutas autenticadas. Fecha: 2026-12-17. Motivo: revisar juntas todas las fotos asociadas a una evidencia sin abrirlas en pestañas separadas.
 - Los tipos de plantilla 1/2/3 representan extracción desde imagen, mapeo de texto OCR corregible y extracción por Regex.
 - Web e iOS comparten el OCR servido por backend para reducir diferencias entre resultados.
 
