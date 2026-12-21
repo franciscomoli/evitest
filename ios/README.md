@@ -10,6 +10,8 @@ Los administradores pueden ver el contador **Online** en **Proto**. En **Número
 
 App SwiftUI de captura para iOS 17 o posterior. Usa las cuentas de EviTest con rol Administrador, Editor QA o Lector. Puedes elegir un caso de una matriz o introducir los datos manualmente. Cada captura admite hasta cinco fotos y se guarda para revisión.
 
+Con Push Notifications habilitado en la firma y `EVITEST_PUSH_ENABLED=YES`, la app solicita permiso al iniciar sesión y registra el token APNs asociado a la cuenta. Cuando cambia el estado agregado de un caso de matriz a **Aprobado**, **Fallido** o **Bloqueado**, el backend envía un push a las instalaciones iOS registradas de usuarios habilitados con acceso al proyecto. iOS puede silenciar o bloquear los avisos desde Ajustes.
+
 ## Instalar para pruebas
 
 1. Abre `EviTestCapture.xcodeproj` en Xcode y selecciona el target **EviTestCapture**.
@@ -18,6 +20,19 @@ App SwiftUI de captura para iOS 17 o posterior. Usa las cuentas de EviTest con r
 4. Escribe la URL de EviTest que sea accesible desde el iPhone e inicia sesión. Debe corresponder con `PUBLIC_ORIGIN` del servidor. Si pruebas por Wi-Fi, usa la IP privada de la Mac y comprueba que Docker publique EviTest en esa dirección. Usa HTTPS para un servidor remoto.
 
 El backend debe estar ejecutando esta versión. La migración `002-mobile-captures` se aplica al iniciar con `DB_INIT=1`. En un entorno con `DB_INIT=0`, sigue las instrucciones de [migraciones](../README.md#migraciones-de-la-base-de-datos).
+
+### Configurar el proveedor APNs
+
+La firma debe usar un equipo Apple Developer de pago: los equipos personales no permiten la capacidad APNs. En Xcode, activa **Push Notifications** y configura **Code Signing Entitlements** con `EviTestCapture/Debug.entitlements` para Debug y `EviTestCapture/Release.entitlements` para Release; cambia `EVITEST_PUSH_ENABLED` a `YES` en las configuraciones activadas. En Apple Developer, activa Push Notifications para el App ID `cl.evitest.capture` y crea una clave APNs de autenticación. Configura `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID=cl.evitest.capture` y `APNS_PRIVATE_KEY_PATH=/run/secrets/apns-auth-key.p8` en el entorno del backend. Guarda el `.p8` en `deploy/certs/apns-auth-key.p8` y móntalo con el archivo local, ignorado por Git, `compose.override.yaml`:
+
+```yaml
+services:
+  api:
+    volumes:
+      - ./deploy/certs/apns-auth-key.p8:/run/secrets/apns-auth-key.p8:ro
+```
+
+No agregues la clave al repositorio ni la pongas en la app. Una compilación Debug usa APNs sandbox y una Release usa producción. Sin equipo compatible o credenciales APNs el resto de la app funciona, no solicita permiso de push y los cambios de estado no esperan a APNs.
 
 ## Captura y reintento
 

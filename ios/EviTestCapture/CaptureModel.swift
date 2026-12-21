@@ -93,10 +93,23 @@ final class CaptureModel: ObservableObject {
     func logout() async {
         guard !busy else { return }
         busy = true
+        if let api, let token = EviPushAppDelegate.deviceToken {
+            try? await api.unregisterPushDevice(token: token)
+        }
         forgetSession()
         if let api { await api.logout() }
         resetSession()
         busy = false
+    }
+
+    func registerPushDevice(token: String) async {
+        guard let api, EviPushAppDelegate.pushEnabled else { return }
+        #if DEBUG
+        let environment = "development"
+        #else
+        let environment = "production"
+        #endif
+        try? await api.registerPushDevice(token: token, environment: environment)
     }
 
     private func forgetSession() {

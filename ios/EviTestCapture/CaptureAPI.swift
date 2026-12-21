@@ -31,6 +31,7 @@ struct CaptureCase: Decodable, Identifiable {
     let expected: String?
     let jiraTicketUrl: String?
     let evidenceCount: Int?
+    let outcome: String?
 }
 
 struct FunctionalEvidence: Decodable, Identifiable {
@@ -170,6 +171,16 @@ final class CaptureAPI {
         return try JSONDecoder().decode(CaptureAccount.self, from: response)
     }
 
+    func registerPushDevice(token: String, environment: String) async throws {
+        let body = try JSONEncoder().encode(["token": token, "environment": environment])
+        _ = try await send("push-devices", method: "POST", body: body, contentType: "application/json")
+    }
+
+    func unregisterPushDevice(token: String) async throws {
+        let body = try JSONEncoder().encode(["token": token])
+        _ = try await send("push-devices", method: "DELETE", body: body, contentType: "application/json")
+    }
+
     func rememberedSession() -> RememberedSession? {
         guard let cookie = session.configuration.httpCookieStorage?.cookies(for: baseURL)?.first(where: {
             $0.name == "evitest" || $0.name == "__Host-evitest"
@@ -264,7 +275,7 @@ final class CaptureAPI {
                                       body: JSONEncoder().encode(values), contentType: "application/json")
         let created = try JSONDecoder().decode(CreatedCase.self, from: response)
         return CaptureCase(id: created.id, caseId: caseId, variant: variant, name: name, steps: steps,
-                           expected: expected, jiraTicketUrl: jiraTicketUrl, evidenceCount: 0)
+                           expected: expected, jiraTicketUrl: jiraTicketUrl, evidenceCount: 0, outcome: "Pendiente")
     }
 
     func labDetail(_ id: String) async throws -> FunctionalLabDetail {

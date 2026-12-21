@@ -27,6 +27,7 @@ EviTest gestiona pruebas QA, evidencias y ejecuciones POS. Una persona puede cap
 - En la matriz, un caso se puede copiar para crear otro en el mismo laboratorio. El formulario copia sus campos, incluido el ID, permite cambiarlos y deja la variante vacía; la copia no duplica evidencias ni vínculo con Jira.
 - Regla del estado de un caso de matriz: **Fallido** si al menos una evidencia está fallida; en ausencia de Fallido, **Bloqueado** si al menos una evidencia está bloqueada; **Aprobado** únicamente si hay evidencia y todas están Aprobadas y Confirmadas; en los demás casos queda **Pendiente**. Los casos sin evidencia están pendientes. Al volver de Evidencias al laboratorio, la vista consulta de nuevo estos estados.
 - El resumen de ejecución del laboratorio incluye los seis indicadores de casos (totales, ejecutados, pasados, fallidos, bloqueados y pendientes) en una sola fila; en pantallas angostas se desplaza horizontalmente. Ejecutados, pasados, fallidos, bloqueados y pendientes muestran su porcentaje sobre el total de casos, junto al número y en tipografía menor; Casos totales solo muestra el número.
+- La vista de laboratorio en iOS muestra los mismos seis indicadores, con porcentajes sobre el total y desplazamiento horizontal. Al tocar un indicador filtra los casos de la matriz; tocarlo otra vez o elegir Casos totales limpia el filtro.
 - El resultado de una ejecución puede diferir del estado de revisión de una evidencia. Mantén ambos conceptos separados.
 - En el Dashboard, el proyecto abarca todos sus laboratorios; al elegir laboratorio se acota a ese ID. Las tarjetas de resumen sirven como navegación a detalle cuando no hay filtros; con filtros aplicados son indicadores.
 - Los filtros de fechas del Dashboard aplican a evidencias. Los pendientes de resultado son casos de matriz con cero evidencias.
@@ -65,6 +66,7 @@ La bandeja permite buscar por caso, variante, nombre de evidencia y campos del d
 ### Cliente iOS
 
 - Usa el mismo backend y respeta `PUBLIC_ORIGIN`. Consulta `ios/README.md` antes de tocar instalación o captura.
+- Con Push Notifications habilitado en la firma iOS, EviTest registra el token APNs después de obtener permiso y asociarlo a la sesión autenticada. El backend cifra el token, lo vincula a la cuenta y notifica solo instalaciones de cuentas habilitadas con acceso al proyecto cuando el estado agregado de un caso cambia a Aprobado, Fallido o Bloqueado. Errores o falta de configuración APNs no revierten escrituras de evidencias. La clave APNs permanece como secreto del backend; equipos personales de Apple no admiten la capacidad push.
 - Los filtros de foto (invertir, sepia y limpiar fondo) producen una versión ajustada junto con el original.
 - Los últimos tres números SMS se guardan localmente en el iPhone, no en la base de datos.
 - La vista Proto muestra el contador online para administradores.

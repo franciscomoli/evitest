@@ -5,10 +5,12 @@ import Darwin
 import PhotosUI
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @main
 @MainActor
 struct EviTestCaptureApp: App {
+    @UIApplicationDelegateAdaptor(EviPushAppDelegate.self) private var pushDelegate
     @StateObject private var model = CaptureModel()
     @AppStorage("evitestServerAddress") private var serverAddress = ""
 
@@ -22,6 +24,18 @@ struct EviTestCaptureApp: App {
                 }
             }
             .task { await model.restore(address: serverAddress) }
+            .onChange(of: model.account?.id) { _, accountId in
+                guard accountId != nil, EviPushAppDelegate.pushEnabled else { return }
+                Task {
+                    await EviPushAppDelegate.requestAuthorizationAndRegister()
+                    if let token = EviPushAppDelegate.deviceToken { await model.registerPushDevice(token: token) }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: EviPushAppDelegate.tokenUpdated)) { notification in
+                guard EviPushAppDelegate.pushEnabled else { return }
+                guard let token = notification.userInfo?["token"] as? String else { return }
+                Task { await model.registerPushDevice(token: token) }
+            }
             .tint(EviTheme.green)
             .preferredColorScheme(.light)
             .alert("EviTest", isPresented: Binding(
@@ -36,6 +50,43 @@ struct EviTestCaptureApp: App {
     }
 }
 
+@MainActor
+final class EviPushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    static let tokenUpdated = Notification.Name("EviTestPushDeviceTokenUpdated")
+    static private(set) var deviceToken: String?
+    static var pushEnabled: Bool { Bundle.main.object(forInfoDictionaryKey: "EviPushEnabled") as? String == "YES" }
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Self.deviceToken = token
+        NotificationCenter.default.post(name: Self.tokenUpdated, object: nil, userInfo: ["token": token])
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Self.deviceToken = nil
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .badge]
+    }
+
+    static func requestAuthorizationAndRegister() async {
+        guard pushEnabled else { return }
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        var authorized = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+        if settings.authorizationStatus == .notDetermined {
+            authorized = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+        }
+        if authorized { UIApplication.shared.registerForRemoteNotifications() }
+    }
+}
+
 private enum EviTheme {
     static let ink = color(0x202e27)
     static let muted = color(0x55665d)
@@ -44,6 +95,14 @@ private enum EviTheme {
     static let darkGreen = color(0x173726)
     static let soft = color(0xe8f2eb)
     static let background = color(0xf6f8f6)
+    static let passed = color(0xe3f3e8)
+    static let passedInk = color(0x215837)
+    static let failed = color(0xfbeae7)
+    static let failedInk = color(0x8b3129)
+    static let blocked = color(0xeceeef)
+    static let blockedInk = color(0x555b60)
+    static let pending = color(0xfbf1d9)
+    static let pendingInk = color(0x765514)
 
     private static func color(_ hex: UInt32) -> Color {
         Color(
@@ -52,6 +111,21 @@ private enum EviTheme {
             blue: Double(hex & 255) / 255
         )
     }
+}
+
+private enum LabCaseFilter: String, CaseIterable {
+    case all, executed, approved, failed, blocked, pending
+}
+
+private struct LabExecutionMetric: Identifiable {
+    let filter: LabCaseFilter
+    let title: String
+    let count: Int
+    let percentage: Int?
+    let background: Color
+    let foreground: Color
+
+    var id: String { filter.rawValue }
 }
 
 private struct EviPrimaryButton: ButtonStyle {
@@ -796,12 +870,50 @@ private struct FunctionalLabView: View {
     @State private var error: String?
     @State private var loading = true
     @State private var search = ""
+    @State private var selectedFilter: LabCaseFilter = .all
+
+    private var allCases: [CaptureCase] { detail?.cases ?? [] }
+
+    private var metrics: [LabExecutionMetric] {
+        let total = allCases.count
+        let executed = allCases.filter { ($0.evidenceCount ?? 0) > 0 }.count
+        let approved = allCases.filter { $0.outcome == "Aprobado" }.count
+        let failed = allCases.filter { $0.outcome == "Fallido" }.count
+        let blocked = allCases.filter { $0.outcome == "Bloqueado" }.count
+        let pending = allCases.filter { $0.outcome != "Aprobado" && $0.outcome != "Fallido" && $0.outcome != "Bloqueado" }.count
+        func percent(_ count: Int) -> Int? {
+            total == 0 ? 0 : Int((Double(count) * 100 / Double(total)).rounded())
+        }
+        return [
+            LabExecutionMetric(filter: .all, title: "Casos totales", count: total, percentage: nil,
+                               background: EviTheme.passed, foreground: EviTheme.passedInk),
+            LabExecutionMetric(filter: .executed, title: "Casos ejecutados", count: executed, percentage: percent(executed),
+                               background: EviTheme.passed, foreground: EviTheme.passedInk),
+            LabExecutionMetric(filter: .approved, title: "Pasados", count: approved, percentage: percent(approved),
+                               background: EviTheme.passed, foreground: EviTheme.passedInk),
+            LabExecutionMetric(filter: .failed, title: "Fallidos", count: failed, percentage: percent(failed),
+                               background: EviTheme.failed, foreground: EviTheme.failedInk),
+            LabExecutionMetric(filter: .blocked, title: "Bloqueados", count: blocked, percentage: percent(blocked),
+                               background: EviTheme.blocked, foreground: EviTheme.blockedInk),
+            LabExecutionMetric(filter: .pending, title: "Pendientes", count: pending, percentage: percent(pending),
+                               background: EviTheme.pending, foreground: EviTheme.pendingInk)
+        ]
+    }
 
     private var filteredCases: [CaptureCase] {
-        let items = detail?.cases ?? []
-        guard !search.isEmpty else { return items }
-        return items.filter {
-            [$0.caseId, $0.variant, $0.name].contains { $0.localizedStandardContains(search) }
+        allCases.filter { item in
+            let matchesFilter: Bool
+            switch selectedFilter {
+            case .all: matchesFilter = true
+            case .executed: matchesFilter = (item.evidenceCount ?? 0) > 0
+            case .approved: matchesFilter = item.outcome == "Aprobado"
+            case .failed: matchesFilter = item.outcome == "Fallido"
+            case .blocked: matchesFilter = item.outcome == "Bloqueado"
+            case .pending: matchesFilter = item.outcome != "Aprobado" && item.outcome != "Fallido" && item.outcome != "Bloqueado"
+            }
+            guard matchesFilter else { return false }
+            guard !search.isEmpty else { return true }
+            return [item.caseId, item.variant, item.name].contains { $0.localizedStandardContains(search) }
         }
     }
 
@@ -815,6 +927,45 @@ private struct FunctionalLabView: View {
                 if let url = functionalLink(detail?.allureUrl ?? lab.allureUrl) {
                     Link(destination: url) { Label("Reporte Allure", systemImage: "chart.bar") }
                 }
+            }
+            Section("Resumen de ejecución de la matriz") {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(metrics) { metric in
+                            Button {
+                                selectedFilter = selectedFilter == metric.filter ? .all : metric.filter
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(metric.title)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                        Text(metric.count.formatted())
+                                            .font(.title3.bold())
+                                        if let percentage = metric.percentage {
+                                            Text("\(percentage)%")
+                                                .font(.caption2.weight(.semibold))
+                                        }
+                                    }
+                                }
+                                .foregroundStyle(metric.foreground)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 9)
+                                .frame(minWidth: 108, alignment: .leading)
+                                .background(metric.background, in: RoundedRectangle(cornerRadius: 10))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(selectedFilter == metric.filter ? EviTheme.green : .clear, lineWidth: 1.5)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(metric.title), \(metric.count)\(metric.percentage.map { ", \($0)%" } ?? "")")
+                            .accessibilityAddTraits(selectedFilter == metric.filter ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .scrollIndicators(.hidden)
             }
             Section("Matriz de prueba") {
                 ForEach(filteredCases) { item in
@@ -831,7 +982,7 @@ private struct FunctionalLabView: View {
                 }
                 if filteredCases.isEmpty || error != nil {
                     FunctionalLoadStatus(loading: loading, error: error,
-                                         emptyMessage: search.isEmpty ? "El laboratorio no tiene casos." : "No se encontraron casos.",
+                                         emptyMessage: emptyCaseMessage,
                                          retry: load)
                 }
             }
@@ -842,6 +993,12 @@ private struct FunctionalLabView: View {
         .background(EviTheme.background)
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private var emptyCaseMessage: String {
+        if !search.isEmpty { return "No se encontraron casos." }
+        if selectedFilter != .all { return "No hay casos para este estado." }
+        return "El laboratorio no tiene casos."
     }
 
     private func load() async {

@@ -13,6 +13,7 @@ import { associateCase, lockProject, refreshExecutionResult, resolveExecution } 
 import { migrate, requireMigrations } from './migrate.js'
 import { k6OriginalPolicy, renderK6Report, renderOriginalK6Report } from './k6-report.js'
 import { createJiraClient, jiraTaskType } from './jira-client.js'
+import { apnsConfigured, sendAPNs } from './push-notifications.js'
 
 const env = process.env
 const production = env.NODE_ENV === 'production'
@@ -627,6 +628,32 @@ app.get('/api/audit/logs', admin, (req, res) => {
     runtimeLogStreams.delete(res)
   })
 })
+app.post('/api/push-devices', throttle(30, 60), async (req, res) => {
+  const { token, environment } = req.body ?? {}
+  if (typeof token !== 'string' || token.length < 64 || token.length > 512 || token.length % 2 !== 0
+    || !/^[\da-f]+$/i.test(token) || !['development', 'production'].includes(environment)) {
+    fail(400, 'Datos del dispositivo push inválidos.')
+  }
+  const tokenHash = hash(token.toLowerCase())
+  await transaction(async db => {
+    await db.execute(`INSERT INTO qa_push_devices (token_hash,user_id,environment,token) VALUES (?,?,?,?)
+      ON DUPLICATE KEY UPDATE user_id=VALUES(user_id),environment=VALUES(environment),token=VALUES(token)`,
+    [tokenHash, req.user.id, environment, seal(Buffer.from(token.toLowerCase(), 'ascii'), 'push:' + tokenHash)])
+    await audit(db, req.user.id, 'push.device.register')
+  })
+  res.sendStatus(204)
+})
+app.delete('/api/push-devices', throttle(30, 60), async (req, res) => {
+  const token = req.body?.token
+  if (typeof token !== 'string' || token.length < 64 || token.length > 512 || token.length % 2 !== 0
+    || !/^[\da-f]+$/i.test(token)) fail(400, 'Token de dispositivo push inválido.')
+  const tokenHash = hash(token.toLowerCase())
+  await transaction(async db => {
+    await db.execute('DELETE FROM qa_push_devices WHERE token_hash=? AND user_id=?', [tokenHash, req.user.id])
+    await audit(db, req.user.id, 'push.device.unregister')
+  })
+  res.sendStatus(204)
+})
 app.post('/api/logout', async (req, res) => {
   await transaction(async db => {
     await db.execute('DELETE FROM qa_sessions WHERE token=?', [req.tokenHash])
@@ -1158,6 +1185,80 @@ const matrixCaseResults = (singleLab = false) => `WITH case_results AS (
     GROUP BY c.lab_id,c.id
   )`
 
+const completedCaseOutcomes = new Set(['Aprobado', 'Fallido', 'Bloqueado'])
+
+async function matrixCaseOutcome(db, caseId) {
+  const [[row]] = await db.execute(`SELECT CASE
+    WHEN COUNT(CASE WHEN e.result='Fallido' THEN 1 END)>0 THEN 'Fallido'
+    WHEN COUNT(CASE WHEN e.result='Bloqueado' THEN 1 END)>0 THEN 'Bloqueado'
+    WHEN COUNT(e.id)>0 AND COUNT(e.id)=COUNT(CASE
+      WHEN e.result='Aprobado' AND e.status='Confirmada' THEN 1 END) THEN 'Aprobado'
+    ELSE 'Pendiente' END AS outcome
+    FROM qa_functional_cases c LEFT JOIN qa_executions x ON x.matrix_case_id=c.id
+    LEFT JOIN qa_evidence e ON e.execution_id=x.id WHERE c.id=? GROUP BY c.id`, [caseId])
+  return row?.outcome ?? null
+}
+
+async function lockCaseOutcomes(db, caseIds) {
+  const outcomes = new Map()
+  for (const caseId of [...new Set(caseIds.filter(Boolean))].sort()) {
+    const [[existing]] = await db.execute('SELECT id FROM qa_functional_cases WHERE id=? FOR UPDATE', [caseId])
+    if (existing) outcomes.set(caseId, await matrixCaseOutcome(db, caseId))
+  }
+  return outcomes
+}
+
+async function changedCompletedCases(db, previous) {
+  const transitions = []
+  for (const [caseId, before] of previous) {
+    const after = await matrixCaseOutcome(db, caseId)
+    if (completedCaseOutcomes.has(after) && after !== before) transitions.push({ caseId, outcome: after })
+  }
+  return transitions
+}
+
+async function sendCaseOutcomePush(transition) {
+  if (!transition || !apnsConfigured()) return
+  try {
+    const [[testCase]] = await pool.execute(`SELECT c.case_id AS caseId,c.variant,c.name,l.id AS labId,l.cycle,p.name AS project
+      FROM qa_functional_cases c JOIN qa_functional_labs l ON l.id=c.lab_id
+      JOIN qa_projects p ON p.id=l.project_id WHERE c.id=?`, [transition.caseId])
+    if (!testCase) return
+    const [rows] = await pool.execute(`SELECT d.token_hash AS tokenHash,d.environment,d.token
+      FROM qa_push_devices d JOIN qa_users u ON u.id=d.user_id
+      JOIN qa_functional_labs l ON l.id=? JOIN qa_projects p ON p.id=l.project_id
+      LEFT JOIN qa_user_teams ut ON ut.user_id=u.id AND ut.team_id=p.team_id
+      WHERE u.enabled=TRUE AND (u.role='admin' OR ut.user_id IS NOT NULL)`, [testCase.labId])
+    const devices = rows.map(row => ({ tokenHash: row.tokenHash, environment: row.environment,
+      token: open(row.token, 'push:' + row.tokenHash).toString('ascii') }))
+    const label = transition.outcome === 'Aprobado' ? 'Caso aprobado'
+      : transition.outcome === 'Fallido' ? 'Caso fallido' : 'Caso bloqueado'
+    const caseName = testCase.caseId + (testCase.variant ? ' · ' + testCase.variant : '')
+    const payload = { aps: { alert: { title: label, body: caseName + ' · ' + testCase.name + ' · ' + testCase.cycle }, sound: 'default' },
+      labId: testCase.labId, caseId: testCase.caseId, variant: testCase.variant, outcome: transition.outcome }
+    const results = await sendAPNs(devices, payload)
+    const expired = results.filter(result => result.status === 410).map(result => result.tokenHash)
+    if (expired.length) await pool.execute(`DELETE FROM qa_push_devices WHERE token_hash IN (${expired.map(() => '?').join(',')})`, expired)
+    const failures = results.filter(result => result.error || (result.status && result.status >= 400 && result.status !== 410)).length
+    if (failures) console.warn('APNs no pudo enviar ' + failures + ' notificación(es) de estado de caso.')
+  } catch (error) {
+    console.warn('No se pudo enviar una notificación push de estado de caso:', error.message)
+  }
+}
+
+async function sendCaseOutcomePushes(transitions) {
+  for (const transition of transitions) await sendCaseOutcomePush(transition)
+}
+
+async function findMatrixCase(db, item, matrixCaseId) {
+  if (matrixCaseId) return matrixCaseId
+  const [[row]] = await db.execute(`SELECT c.id FROM qa_projects p
+    JOIN qa_functional_labs l ON l.project_id=p.id JOIN qa_functional_cases c ON c.lab_id=l.id
+    WHERE p.name=? AND l.cycle=? AND c.case_id=? AND c.variant=? LIMIT 1`,
+  [item.project, item.cycle, item.caseId, item.variant])
+  return row?.id ?? null
+}
+
 const jira = createJiraClient()
 const jiraSafeSegment = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '')
   .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 72) || 'caso'
@@ -1594,14 +1695,18 @@ app.post('/api/functional-labs/:id/cases/:case/evidences', edit, labAccess, matr
   if (!uuid(caseKey)) fail(404, 'Caso no encontrado.')
   const body = readEvidenceData(req)
   const images = await prepareBatch(req.files)
+  let transitions = []
   await transaction(async db => {
     const lab = await functionalLab(req.params.id, db)
     const [[candidate]] = await db.execute('SELECT case_id AS caseId,variant FROM qa_functional_cases WHERE id=? AND lab_id=? FOR UPDATE',
       [caseKey, lab.id])
     if (!candidate) fail(404, 'Caso no encontrado.')
+    const previous = await lockCaseOutcomes(db, [caseKey])
     const item = normalize({ ...body, ...candidate, project: lab.project, cycle: lab.cycle, masks: [] })
     await insertBatch(db, req.user.id, item, images, caseKey)
+    transitions = await changedCompletedCases(db, previous)
   })
+  await sendCaseOutcomePushes(transitions)
   res.status(201).json({ ids: images.map(image => image.id) })
 })
 
@@ -1991,6 +2096,7 @@ app.post('/api/evidences', edit, pictures, async (req, res) => {
   const source = original ? await prepare(original) : undefined
   const image = adjusted ? await prepare(adjusted) : source
   const id = randomUUID()
+  let transitions = []
   await transaction(async db => {
     if (matrixCaseId != null) {
       const [[project]] = await db.execute(`SELECT l.project_id AS projectId FROM qa_functional_cases c
@@ -1998,12 +2104,16 @@ app.post('/api/evidences', edit, pictures, async (req, res) => {
       if (!project) fail(404, 'Caso de matriz no encontrado.')
       await requireProjectAccess(req, project.projectId, db)
     } else await requireProjectNameAccess(req, item.project, db)
+    const linkedCaseId = await findMatrixCase(db, item, matrixCaseId)
+    const previous = await lockCaseOutcomes(db, [linkedCaseId])
     await insertEvidence(db, id, req.user.id, item, original, image?.jpeg, source?.mime, matrixCaseId)
     await saveEvidenceImages(db, id, extraImages)
     await saveEvidenceAttachment(db, id, attachment)
     await audit(db, req.user.id, 'evidence.create.' + (original && attachment ? 'image_file' : original ? 'image' : 'file'), id)
     await notify(db, req.user.id, 'Evidencia guardada · ' + item.status)
+    transitions = await changedCompletedCases(db, previous)
   })
+  await sendCaseOutcomePushes(transitions)
   res.status(201).json({ id })
 })
 
@@ -2053,6 +2163,7 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
   const alternatives = adjusted ? ',adjusted=?' : ''
   const image = adjusted ? await prepare(adjusted) : null
   if (!uuid(id) || !Number.isInteger(revision)) fail(400, 'Revisión de evidencia inválida.')
+  let transitions = []
   await transaction(async db => {
     await requireEvidenceAccess(req, id, db)
     if (matrixCaseId != null) {
@@ -2064,6 +2175,9 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
     const execution = await evidenceExecution(db, item, matrixCaseId)
     const [[previous]] = await db.execute('SELECT execution_id FROM qa_evidence WHERE id=? AND revision=? FOR UPDATE', [id, revision])
     if (!previous) fail(409, 'La evidencia cambió. Vuelve a abrirla antes de editar.')
+    const [[previousExecution]] = await db.execute('SELECT matrix_case_id AS matrixCaseId FROM qa_executions WHERE id=?', [previous.execution_id])
+    const linkedCaseId = await findMatrixCase(db, execution.item, matrixCaseId)
+    const previousOutcomes = await lockCaseOutcomes(db, [previousExecution?.matrixCaseId, linkedCaseId])
     const [[imageCount]] = await db.execute(`SELECT
       (SELECT COUNT(*) FROM qa_evidence_images WHERE evidence_id=?)
       + (SELECT original IS NOT NULL FROM qa_evidence WHERE id=?) AS total`, [id, id])
@@ -2082,20 +2196,27 @@ app.put('/api/evidences/:id', edit, pictures, async (req, res) => {
     if (attachment) await audit(db, req.user.id, 'evidence.attachment.upload', id)
     await audit(db, req.user.id, 'evidence.edit', id)
     await notify(db, req.user.id, 'Evidencia actualizada · ' + item.status)
+    transitions = await changedCompletedCases(db, previousOutcomes)
   })
+  await sendCaseOutcomePushes(transitions)
   res.json({ id })
 })
 
 app.delete('/api/evidences/:id', admin, async (req, res) => {
   const { id } = req.params
+  let transitions = []
   await transaction(async db => {
     const [[previous]] = await db.execute('SELECT execution_id FROM qa_evidence WHERE id=? FOR UPDATE', [id])
     if (!previous) fail(404, 'Evidencia no encontrada.')
+    const [[execution]] = await db.execute('SELECT matrix_case_id AS matrixCaseId FROM qa_executions WHERE id=?', [previous.execution_id])
+    const previousOutcomes = await lockCaseOutcomes(db, [execution?.matrixCaseId])
     await db.execute('DELETE FROM qa_evidence WHERE id=?', [id])
     await refreshExecutionResult(db, previous.execution_id)
     await audit(db, req.user.id, 'evidence.delete', id)
     await notify(db, req.user.id, 'Evidencia eliminada')
+    transitions = await changedCompletedCases(db, previousOutcomes)
   })
+  await sendCaseOutcomePushes(transitions)
   res.sendStatus(204)
 })
 
