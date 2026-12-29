@@ -19,10 +19,11 @@ import * as jiraEvidenceSync from './migrations/015-jira-evidence-sync.js'
 import * as evidenceImages from './migrations/016-evidence-images.js'
 import * as jiraCompletionStatus from './migrations/017-jira-completion-status.js'
 import * as pushDevices from './migrations/018-push-devices.js'
+import * as allureRuns from './migrations/019-allure-runs.js'
 
 const migrations = [projectsExecutions, mobileCaptures, executionLabs, nonFunctionalDetail, functionalCaseContext,
   highVolumeIndexes, evidenceAttachments, documentOnlyEvidence, functionalLabCreated, userLanguage, teams, auditSource,
-  jiraCaseSync, japaneseLanguage, jiraEvidenceSync, evidenceImages, jiraCompletionStatus, pushDevices]
+  jiraCaseSync, japaneseLanguage, jiraEvidenceSync, evidenceImages, jiraCompletionStatus, pushDevices, allureRuns]
 
 export async function migrate(pool) {
   const db = await pool.getConnection()

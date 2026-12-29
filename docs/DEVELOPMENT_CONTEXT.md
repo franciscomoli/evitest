@@ -55,6 +55,13 @@ La bandeja permite buscar por caso, variante, nombre de evidencia y campos del d
 - El Excel de resumen incluye **Aprobado**, **Fallido**, **Bloqueado** y **Pendiente** en el conteo y porcentaje por estado, y la cantidad y porcentaje de casos ejecutados (casos con al menos una evidencia). La matriz agrega **Ticket Jira** como enlace clicable y deja **Evidencias** al final. Excel es el formato preseleccionado en los diálogos de reporte.
 - Si el reporte cambia, conserva separados el resumen de ejecución y la exportación detallada de evidencias.
 
+### Ejecuciones automatizadas Allure
+
+- En el detalle de un laboratorio, Administrador y Editor QA pueden importar un ZIP de la carpeta generada por Allure. Se requiere `widgets/summary.json` y `data/test-cases`; el ZIP admite hasta 128 MB, el contenido descomprimido hasta 300 MB y cada archivo hasta 48 MB.
+- Cada importación crea una ejecución histórica independiente del estado de la matriz y de las evidencias manuales. La vista presenta conteos, duración, filtros por estado/nombre/suite y detalle de pasos, errores, parámetros y adjuntos.
+- Los resultados y adjuntos importados se cifran con `DATA_KEY`; su lectura aplica la autorización del proyecto por team. Los adjuntos se sirven desde rutas autenticadas. El reporte HTML/JavaScript incluido no se ejecuta dentro del origen de EviTest.
+- La URL externa Allure del laboratorio continúa disponible para reportes publicados. Para la importación, revisar `backend/allure-report.js`, migración `019-allure-runs` y endpoints `/api/functional-labs/:id/allure-runs`.
+
 ### Usuarios, roles y auditoría
 
 - Roles existentes: Administrador, Editor QA y Lector. Las restricciones deben aplicarse tanto en UI como en API.

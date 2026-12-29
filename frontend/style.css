@@ -185,6 +185,31 @@ td:first-child { width: 1%; }
   min-width: clamp(8rem, 15vw, 12rem);
   overflow-wrap: anywhere;
 }
+.allure-summary { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); margin: 10px 0 0; }
+.allure-summary .panel { margin: 0; }
+.allure-latest-summary { margin: 12px 0 17px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f7f9f7; }
+.allure-latest-summary .heading { margin-bottom: 8px; }
+.allure-latest-summary h3 { margin: 0; }
+.allure-pills { margin-top: 5px; }
+.allure-summary dt { font-size: .78rem; }
+.allure-summary dd { font-size: 1.35rem; }
+.allure-stat-passed { background: #e3f3e8; color: #215837; }
+.allure-stat-failed { background: #fbeae7; color: #8b3129; }
+.allure-stat-broken { background: #fff0e3; color: #80512c; }
+.allure-stat-skipped, .allure-stat-unknown { background: #eceeef; color: #555b60; }
+.allure-filters { margin-bottom: 12px; }
+.allure-test-detail { max-height: 72vh; overflow: auto; }
+.allure-detail-summary, .allure-tags, .allure-step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.allure-detail-summary { color: var(--muted); }
+.allure-tags { margin: 4px 0; }
+.allure-tag { display: inline-flex; padding: 4px 8px; border-radius: 14px; background: var(--soft); color: var(--ink); font-size: .76rem; }
+.allure-steps { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 22px; }
+.allure-steps > li { padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.allure-step-head > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.allure-step-head > small { color: var(--muted); white-space: nowrap; }
+.allure-attachment { display: inline-block; margin: 8px 8px 0 0; font-size: .82rem; }
+.allure-preview { display: block; width: min(280px, 100%); max-height: 220px; margin-bottom: 5px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; }
+.allure-error { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 10px; border-radius: 7px; background: #fbf1ed; color: #762f28; white-space: pre-wrap; overflow-wrap: anywhere; font: .78rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .cell-nowrap { white-space: nowrap; }
 .case-copy-button { min-height: 32px; margin-top: 6px; padding: .32rem .6rem; border-color: var(--green); color: var(--green); font-size: .78rem; }
 td .link { padding: 0; border: 0; background: transparent; color: var(--green); font-weight: 720; text-align: left; }

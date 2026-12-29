@@ -12,6 +12,7 @@ import { createDatabase } from './database.js'
 import { associateCase, lockProject, refreshExecutionResult, resolveExecution } from './execution-model.js'
 import { migrate, requireMigrations } from './migrate.js'
 import { k6OriginalPolicy, renderK6Report, renderOriginalK6Report } from './k6-report.js'
+import { allureMime, parseAllureReport } from './allure-report.js'
 import { createJiraClient, jiraTaskType } from './jira-client.js'
 import { apnsConfigured, sendAPNs } from './push-notifications.js'
 
@@ -390,6 +391,7 @@ const mobileImages = multer({ limits: { fileSize: 8 * 1024 * 1024, files: maxMat
   .fields([{ name: 'images', maxCount: maxMatrixImages }, { name: 'adjusted', maxCount: maxMatrixImages }])
 const htmlReport = multer({ limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, fieldSize: 24_000 } })
   .single('report')
+const allureUpload = multer({ limits: { fileSize: 128 * 1024 * 1024, files: 1, fields: 0 } }).single('report')
 const throttle = (limit, minutes) => rateLimit({
   limit, windowMs: minutes * 60_000, handler: (_req, res) => res.status(429).json({ error: 'Demasiadas solicitudes. Reintenta en unos minutos.' })
 })
@@ -1456,12 +1458,16 @@ app.get('/api/functional-labs', async (req, res) => {
     FROM case_results GROUP BY lab_id
   )
   SELECT l.id,l.project,l.project_id AS projectId,l.cycle,l.allure_url AS allureUrl,l.created,j.url AS jiraProjectUrl,
+    ar.id AS latestAllureRunId,ar.report_name AS latestAllureName,ar.total AS allureTotal,ar.passed AS allurePassed,
+    ar.failed AS allureFailed,ar.broken AS allureBroken,ar.skipped AS allureSkipped,ar.unknown AS allureUnknown,
     COALESCE(p.caseCount,0) AS caseCount, COALESCE(p.approvedCount,0) AS approvedCount,
     COALESCE(p.failedCount,0) AS failedCount, COALESCE(p.blockedCount,0) AS blockedCount,
     COALESCE(p.pendingCount,0) AS pendingCount
   FROM qa_functional_labs l
   LEFT JOIN qa_functional_lab_jira j ON j.lab_id=l.id
   LEFT JOIN lab_progress p ON p.lab_id=l.id
+  LEFT JOIN qa_allure_runs ar ON ar.id=(SELECT latest.id FROM qa_allure_runs latest WHERE latest.lab_id=l.id
+    ORDER BY latest.created DESC,latest.id DESC LIMIT 1)
   WHERE ${access.sql}
   ORDER BY l.project,l.cycle`, access.params)
   res.json(labs)
@@ -1480,7 +1486,119 @@ app.get('/api/functional-labs/:id', labAccess, async (req, res) => {
     FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
     LEFT JOIN qa_case_jira_sync s ON s.case_id=c.id
     ORDER BY c.case_id,c.variant`, [lab.id])
-  res.json({ ...lab, cases })
+  const [allureRuns] = await pool.execute(`SELECT id,report_name AS reportName,started_ms AS startedMs,
+    duration_ms AS durationMs,total,passed,failed,broken,skipped,unknown,archive_bytes AS archiveBytes,created
+    FROM qa_allure_runs WHERE lab_id=? ORDER BY created DESC,id DESC`, [lab.id])
+  res.json({ ...lab, cases, allureRuns: allureRuns.map(run => ({ ...run,
+    startedMs: Number(run.startedMs), durationMs: Number(run.durationMs), archiveBytes: Number(run.archiveBytes),
+    total: Number(run.total), passed: Number(run.passed), failed: Number(run.failed), broken: Number(run.broken),
+    skipped: Number(run.skipped), unknown: Number(run.unknown) })) })
+})
+
+async function allureRunForLab(labId, runId) {
+  if (!uuid(runId)) fail(404, 'Ejecución Allure no encontrada.')
+  const [[run]] = await pool.execute(`SELECT id,lab_id AS labId,report_name AS reportName,started_ms AS startedMs,
+    duration_ms AS durationMs,total,passed,failed,broken,skipped,unknown,archive_bytes AS archiveBytes,created
+    FROM qa_allure_runs WHERE id=? AND lab_id=?`, [runId, labId])
+  if (!run) fail(404, 'Ejecución Allure no encontrada.')
+  return { ...run, startedMs: Number(run.startedMs), durationMs: Number(run.durationMs), archiveBytes: Number(run.archiveBytes),
+    total: Number(run.total), passed: Number(run.passed), failed: Number(run.failed), broken: Number(run.broken),
+    skipped: Number(run.skipped), unknown: Number(run.unknown) }
+}
+
+function publicAllureValue(value, attachments, labId, runId) {
+  if (Array.isArray(value)) return value.map(item => publicAllureValue(item, attachments, labId, runId))
+  if (!value || typeof value !== 'object') return value
+  const result = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'descriptionHtml') continue
+    if (key === 'attachments' && Array.isArray(item)) {
+      result.attachments = item.map(attachment => {
+        const saved = attachments.get(attachment.source)
+        return { name: String(attachment.name || saved?.fileName || 'Adjunto').slice(0, 200),
+          type: String(attachment.type || saved?.mimeType || 'application/octet-stream').slice(0, 100),
+          size: Number(attachment.size) || saved?.size || 0,
+          href: saved ? `/api/functional-labs/${encodeURIComponent(labId)}/allure-runs/${encodeURIComponent(runId)}/attachments/${encodeURIComponent(saved.id)}` : '' }
+      })
+    } else result[key] = publicAllureValue(item, attachments, labId, runId)
+  }
+  return result
+}
+
+app.post('/api/functional-labs/:id/allure-runs', edit, throttle(8, 15), labAccess, allureUpload, async (req, res) => {
+  if (!req.file) fail(400, 'Selecciona un archivo ZIP de reporte Allure.')
+  const fileName = String(req.file.originalname || '').toLowerCase()
+  if (!fileName.endsWith('.zip')) fail(400, 'Selecciona un archivo ZIP de reporte Allure.')
+  const report = parseAllureReport(req.file.buffer)
+  const runId = randomUUID()
+  await transaction(async db => {
+    await db.execute(`INSERT INTO qa_allure_runs
+      (id,lab_id,owner,report_name,started_ms,duration_ms,total,passed,failed,broken,skipped,unknown,archive_bytes)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [runId, req.lab.id, req.user.id, scrub(report.reportName), report.start,
+      report.duration, report.statistic.total, report.statistic.passed, report.statistic.failed,
+      report.statistic.broken, report.statistic.skipped, report.statistic.unknown, req.file.size])
+    for (const attachment of report.attachments) {
+      const id = randomUUID()
+      const name = attachment.source.split('/').at(-1).slice(0, 200)
+      await db.execute(`INSERT INTO qa_allure_attachments (id,run_id,source,file_name,mime_type,content)
+        VALUES (?,?,?,?,?,?)`, [id, runId, attachment.source, name, allureMime(attachment.source),
+        seal(attachment.content, runId + ':allure-attachment:' + id)])
+    }
+    for (const test of report.tests) {
+      const id = randomUUID()
+      await db.execute('INSERT INTO qa_allure_results (id,run_id,uid,result) VALUES (?,?,?,?)',
+        [id, runId, test.uid, seal(JSON.stringify(test.result), runId + ':allure-result:' + test.uid)])
+    }
+    await audit(db, req.user.id, 'functional.lab.allure.import', runId)
+  })
+  res.status(201).json({ id: runId, reportName: report.reportName, ...report.statistic,
+    testCount: report.tests.length, attachmentCount: report.attachments.length })
+})
+
+app.get('/api/functional-labs/:id/allure-runs/:runId', labAccess, async (req, res) => {
+  const run = await allureRunForLab(req.lab.id, req.params.runId)
+  const [rows] = await pool.execute('SELECT uid,result FROM qa_allure_results WHERE run_id=? ORDER BY uid', [run.id])
+  const tests = rows.map(row => {
+    const result = JSON.parse(open(row.result, run.id + ':allure-result:' + row.uid))
+    const label = name => (result.labels || []).find(item => item.name === name)?.value || ''
+    let attachmentCount = 0
+    const countAttachments = value => {
+      if (!value || typeof value !== 'object') return
+      if (Array.isArray(value)) { value.forEach(countAttachments); return }
+      if (Array.isArray(value.attachments)) attachmentCount += value.attachments.length
+      for (const [key, item] of Object.entries(value)) if (key !== 'attachments') countAttachments(item)
+    }
+    countAttachments(result)
+    return { uid: row.uid, name: result.name, fullName: result.fullName, status: result.status,
+      time: { duration: Number(result.time?.duration) || 0 }, flaky: Boolean(result.flaky), attachmentCount,
+      parentSuite: label('parentSuite'), suite: label('suite'), severity: label('severity'),
+      feature: label('feature'), story: label('story') }
+  })
+  res.json({ ...run, tests })
+})
+
+app.get('/api/functional-labs/:id/allure-runs/:runId/tests/:uid', labAccess, async (req, res) => {
+  const run = await allureRunForLab(req.lab.id, req.params.runId)
+  const [[row]] = await pool.execute('SELECT uid,result FROM qa_allure_results WHERE run_id=? AND uid=?', [run.id, req.params.uid])
+  if (!row) fail(404, 'Prueba Allure no encontrada.')
+  const [savedAttachments] = await pool.execute(`SELECT id,source,file_name AS fileName,mime_type AS mimeType,
+    OCTET_LENGTH(content)-28 AS size FROM qa_allure_attachments WHERE run_id=?`, [run.id])
+  const attachments = new Map(savedAttachments.map(item => [item.source, { ...item, size: Number(item.size) }]))
+  const result = JSON.parse(open(row.result, run.id + ':allure-result:' + row.uid))
+  res.json(publicAllureValue(result, attachments, req.lab.id, run.id))
+})
+
+app.get('/api/functional-labs/:id/allure-runs/:runId/attachments/:attachmentId', labAccess, async (req, res) => {
+  const run = await allureRunForLab(req.lab.id, req.params.runId)
+  const [[attachment]] = await pool.execute(`SELECT id,file_name AS fileName,mime_type AS mimeType,content
+    FROM qa_allure_attachments WHERE id=? AND run_id=?`, [req.params.attachmentId, run.id])
+  if (!attachment) fail(404, 'Adjunto Allure no encontrado.')
+  await audit(pool, req.user.id, 'functional.lab.allure.attachment.view', run.id)
+  res.set('Content-Type', attachment.mimeType)
+  res.set('X-Content-Type-Options', 'nosniff')
+  if (req.query.download === '1' || attachment.mimeType === 'application/octet-stream') res.attachment(attachment.fileName)
+  else res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`)
+  res.send(open(attachment.content, run.id + ':allure-attachment:' + attachment.id))
 })
 
 app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (req, res) => {
@@ -2613,6 +2731,9 @@ app.patch('/api/users/:id', admin, async (req, res) => {
 app.use('/api', (_req, _res) => fail(404, 'Ruta no encontrada.'))
 if (env.SERVE_FRONTEND !== '0') app.use(express.static(fileURLToPath(new URL('../frontend', import.meta.url))))
 app.use((error, req, res, _next) => {
+  if (error instanceof multer.MulterError && req.route?.path === '/api/functional-labs/:id/allure-runs') {
+    return res.status(400).json({ error: 'Selecciona un ZIP Allure de hasta 128 MB.' })
+  }
   if (error instanceof multer.MulterError && ['/api/test-records/:section', '/api/test-records/non-functional/:id'].includes(req.route?.path)) {
     return res.status(400).json({ error: 'Adjunta un archivo HTML de hasta 2 MB.' })
   }
