@@ -56,9 +56,28 @@ const server = createServer(async (request, response) => {
     const data = JSON.parse((await bodyOf(request)).toString() || '{}')
     createCount++
     const key = data.fields.project.key + '-' + (1000 + createCount)
-    const issue = { id: String(2000 + createCount), key, fields: data.fields, attachments: [], status: 'Abierto' }
+    const issue = { id: String(2000 + createCount), key, fields: data.fields, attachments: [], comments: [], status: 'Abierto' }
     issues.set(key, issue)
     return reply(response, 201, { id: issue.id, key })
+  }
+  if (path.startsWith('issue/') && path.endsWith('/comment') && request.method === 'GET') {
+    const key = decodeURIComponent(path.split('/')[1])
+    const issue = issues.get(key)
+    if (!issue) return reply(response, 404, { errorMessages: ['Issue not found'] })
+    const startAt = Number(url.searchParams.get('startAt') || 0)
+    const maxResults = Number(url.searchParams.get('maxResults') || 100)
+    return reply(response, 200, {
+      comments: issue.comments.slice(startAt, startAt + maxResults), startAt, maxResults, total: issue.comments.length
+    })
+  }
+  if (path.startsWith('issue/') && path.endsWith('/comment') && request.method === 'POST') {
+    const key = decodeURIComponent(path.split('/')[1])
+    const issue = issues.get(key)
+    if (!issue) return reply(response, 404, { errorMessages: ['Issue not found'] })
+    const data = JSON.parse((await bodyOf(request)).toString() || '{}')
+    const comment = { id: String(issue.comments.length + 1), body: data.body }
+    issue.comments.push(comment)
+    return reply(response, 201, comment)
   }
   if (path.startsWith('issue/') && path.endsWith('/transitions') && request.method === 'GET') {
     const key = decodeURIComponent(path.split('/')[1])
@@ -103,7 +122,8 @@ const server = createServer(async (request, response) => {
     if (!issue) return reply(response, 404, { errorMessages: ['Issue not found'] })
     const content = (await bodyOf(request)).toString('latin1')
     const filename = content.match(/filename="([^"]+)"/)?.[1] || 'attachment.bin'
-    issue.attachments.push({ filename, id: String(issue.attachments.length + 1) })
+    const id = String(issue.attachments.length + 1)
+    issue.attachments.push({ filename, id, content: 'https://jira.example.test/secure/attachment/' + id + '/' + encodeURIComponent(filename) })
     return reply(response, 200, issue.attachments)
   }
   reply(response, 404, { errorMessages: ['Not found'] })

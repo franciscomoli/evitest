@@ -757,43 +757,53 @@ private struct ReleaseHistoryView: View {
     private struct Release: Identifiable {
         let version: String
         let changes: [String]
-        var commit: String?
+        let date: String?
+        let commit: String?
 
         var id: String { version }
     }
 
     private let releases = [
         Release(version: "0.4.1", changes: [
-            "Perfil incorpora un historial de funcionalidades por versión."
-        ]),
+            "Perfil incorpora un historial de funcionalidades por versión.",
+            "Funcionales muestra el resumen de ejecución del laboratorio y permite filtrar los casos por estado.",
+            "Se incorpora soporte para notificar cambios de estado por push cuando APNs está habilitado en la firma y el servidor."
+        ], date: "20-12-2026", commit: "72e9ef0f8bef56241c383f761fd739e79ff53d3c"),
         Release(version: "0.4.0", changes: [
             "La pestaña Evidencias muestra los datos del documento, la ejecución y la revisión.",
             "El detalle permite alternar entre la imagen ajustada y la original.",
             "Proto agrega un nivel de burbuja con inclinación en grados."
-        ], commit: "062e7821ef05e07193ed9c066d7861568c1deff7"),
+        ], date: "03-12-2026", commit: "062e7821ef05e07193ed9c066d7861568c1deff7"),
         Release(version: "0.3.0", changes: [
             "La bandeja de evidencias agrega búsqueda, filtro de revisión y acceso al borrador.",
             "Proto permite a los administradores consultar sensores y el estado de seguridad de la app."
-        ]),
+        ], date: nil, commit: nil),
         Release(version: "0.2.0", changes: [
             "Funcionales permite consultar laboratorios, casos y evidencias, y abrir una captura asociada al caso.",
             "Perfil muestra la cuenta, el servidor y la versión instalada.",
             "El inicio de sesión ofrece la opción de mantener la sesión abierta."
-        ])
+        ], date: nil, commit: nil)
     ]
 
     var body: some View {
         List(releases) { release in
-            Section("Versión \(release.version)") {
+            Section {
                 ForEach(release.changes, id: \.self) { change in
                     Text(change)
+                }
+                if let date = release.date {
+                    LabeledContent("Fecha", value: date)
                 }
                 if let commit = release.commit,
                    let url = URL(string: "https://github.com/franciscomoli/evitest/commit/" + commit) {
                     Link(destination: url) {
-                        Label("Commit \(commit.prefix(7)) en GitHub", systemImage: "arrow.up.right.square")
+                        Label("Commit " + commit, systemImage: "arrow.up.right.square")
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
                     }
                 }
+            } header: {
+                Text("Versión \(release.version)")
             }
         }
         .navigationTitle("Historial de cambios")

@@ -1290,6 +1290,56 @@ function jiraDescription(testCase, lab, evidences) {
   return { type: 'doc', version: 1, content }
 }
 
+function jiraEvidenceComment(testCase, lab, evidence, files, marker) {
+  const content = [
+    { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Nueva evidencia desde EviTest' }] },
+    jiraParagraph('ID del caso', testCase.caseId + (testCase.variant ? ' · ' + testCase.variant : '')),
+    jiraParagraph('Proyecto / laboratorio', lab.project + ' / ' + lab.cycle),
+    jiraParagraph('Evidencia', evidence.data.name),
+    jiraParagraph('Fecha', evidence.data.date || evidence.created),
+    jiraParagraph('Resultado / revisión', (evidence.data.result || 'Pendiente') + ' / ' + (evidence.data.status || 'Pendiente')),
+    jiraParagraph('Observaciones', evidence.data.observations)
+  ]
+  if (files.length) {
+    content.push({ type: 'heading', attrs: { level: 4 }, content: [{ type: 'text', text: 'Archivos adjuntos' }] })
+    for (const file of files) {
+      content.push({ type: 'paragraph', content: file.url
+        ? [{ type: 'text', text: file.name, marks: [{ type: 'link', attrs: { href: file.url } }] }]
+        : [{ type: 'text', text: file.name }] })
+    }
+  } else content.push(jiraParagraph('Archivos adjuntos', 'Sin archivos'))
+  content.push(jiraParagraph('Referencia de sincronización EviTest', marker))
+  return { type: 'doc', version: 1, content }
+}
+
+function jiraAttachmentUrl(attachment, filename) {
+  if (typeof attachment?.content === 'string') {
+    try {
+      const url = new URL(attachment.content)
+      if (url.protocol === 'https:' && url.origin === jira.site) return url.toString()
+    } catch {}
+  }
+  if (!attachment?.id) return null
+  return jira.site + '/secure/attachment/' + encodeURIComponent(attachment.id) + '/' + encodeURIComponent(filename)
+}
+
+function jiraAdfText(node) {
+  if (!node || typeof node !== 'object') return ''
+  if (Array.isArray(node)) return node.map(jiraAdfText).join('')
+  return (typeof node.text === 'string' ? node.text : '') + jiraAdfText(node.content)
+}
+
+async function jiraCommentExists(issueKey, marker) {
+  let startAt = 0
+  while (true) {
+    const page = await jira.issueComments(issueKey, startAt)
+    const comments = Array.isArray(page?.comments) ? page.comments : []
+    if (comments.some(comment => jiraAdfText(comment.body).includes(marker))) return true
+    startAt += comments.length
+    if (!comments.length || (page?.total !== undefined && startAt >= Number(page.total))) return false
+  }
+}
+
 function jiraEvidenceFiles(evidences, testCase) {
   const prefix = jiraSafeSegment(testCase.caseId)
   const files = []
@@ -1483,15 +1533,28 @@ app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (re
     }
     issueUrl = jira.site + '/browse/' + encodeURIComponent(remoteIssue.key)
     await jiraCaseStatus(caseId, 'sending', { ...remoteIssue, url: issueUrl })
-    if (!issueCreated) await jira.updateIssue(remoteIssue.key, {
-      description: jiraDescription(testCase, lab, evidences)
-    })
     const present = new Set((await jira.issueAttachments(remoteIssue.key)).map(item => item.filename))
-    const files = jiraEvidenceFiles(pendingEvidences, { caseId: testCase.caseId })
-    for (const file of files) {
-      if (present.has(file.name)) continue
-      await jira.uploadAttachment(remoteIssue.key, file.name, file.bytes, file.mime)
-      present.add(file.name)
+    for (const evidence of pendingEvidences) {
+      const files = jiraEvidenceFiles([evidence], { caseId: testCase.caseId })
+      for (const file of files) {
+        if (present.has(file.name)) continue
+        await jira.uploadAttachment(remoteIssue.key, file.name, file.bytes, file.mime)
+        present.add(file.name)
+      }
+    }
+    const attachmentByName = new Map((pendingEvidences.length
+      ? await jira.issueAttachments(remoteIssue.key) : []).map(item => [item.filename, item]))
+    for (const evidence of pendingEvidences) {
+      const files = jiraEvidenceFiles([evidence], { caseId: testCase.caseId }).map(file => ({
+        name: file.name,
+        url: jiraAttachmentUrl(attachmentByName.get(file.name), file.name)
+      }))
+      if (!issueCreated) {
+        const marker = 'evitest-evidence-' + testCase.id.replaceAll('-', '') + '-' + evidence.id.replaceAll('-', '')
+        if (!await jiraCommentExists(remoteIssue.key, marker)) {
+          await jira.addIssueComment(remoteIssue.key, jiraEvidenceComment(testCase, lab, evidence, files, marker))
+        }
+      }
     }
     await transaction(async db => {
       for (const evidence of pendingEvidences) {
@@ -1502,18 +1565,23 @@ app.post('/api/functional-labs/:id/cases/:case/jira', edit, labAccess, async (re
     const jiraStatus = reserved.shouldMarkDone ? await jira.transitionToRealizado(remoteIssue.key) : null
     await jiraCaseStatus(caseId, 'sent', { ...remoteIssue, url: issueUrl }, null, jiraStatus)
     await audit(pool, req.user.id, issueCreated ? 'functional.case.jira.create' : 'functional.case.jira.update', caseId)
+    const evidenceSummary = issueCreated ? 'recibió las evidencias iniciales'
+      : pendingEvidences.length ? `registró ${pendingEvidences.length} evidencia(s) nueva(s) en comentarios y adjuntos`
+        : 'no tenía evidencias nuevas para registrar'
     res.json({ status: 'sent', issueKey: remoteIssue.key, url: issueUrl,
       jiraStatus: jiraStatus || reserved.jiraStatus || null,
       action: issueCreated ? 'created' : 'updated', evidenceCount: pendingEvidences.length,
-      message: jiraStatus ? `Jira ${issueCreated ? 'creó' : 'actualizó'} la tarea ${remoteIssue.key}, recibió las evidencias y la dejó en estado ${jiraStatus}.`
+      message: jiraStatus ? `Jira ${issueCreated ? 'creó' : 'actualizó'} la tarea ${remoteIssue.key}, ${evidenceSummary} y la dejó en estado ${jiraStatus}.`
         : issueCreated ? `Jira creó la tarea ${remoteIssue.key} y recibió las evidencias del caso.`
-          : `Jira actualizó la tarea ${remoteIssue.key} con ${pendingEvidences.length} evidencia(s) nueva(s).` })
+          : pendingEvidences.length
+            ? `Jira actualizó la tarea ${remoteIssue.key} con ${pendingEvidences.length} evidencia(s) nueva(s) en comentarios y adjuntos.`
+            : `Jira actualizó la tarea ${remoteIssue.key}.` })
   } catch (error) {
     const detail = String(error.message || 'Jira rechazó la solicitud.')
     const message = /default assignee.*assignable|unassigned work items are turned off|user.*cannot be assigned|assignee.*not assignable/i.test(detail)
       ? 'Jira no permitió asignar la tarea a la cuenta configurada. Solicita al administrador del proyecto el permiso “Assignable user”.'
       : error.status === 401 ? 'Jira rechazó la autenticación. Revisa TOKEN_JIRA y JIRA_EMAIL.'
-        : error.status === 403 ? 'La cuenta de Jira no tiene acceso suficiente para validar el proyecto, crear tareas o adjuntar evidencias.'
+        : error.status === 403 ? 'La cuenta de Jira no tiene acceso suficiente para validar el proyecto, crear tareas, comentar o adjuntar evidencias.'
           : error.status === 400 ? 'Jira rechazó los datos de la tarea: ' + detail.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 700)
             : error.status === 404 ? `Jira no encontró el recurso solicitado para el proyecto ${projectKey}. Verifica la URL del laboratorio y los permisos de la cuenta.`
               : 'Jira no pudo completar el envío: ' + detail.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 700)
@@ -2244,11 +2312,12 @@ app.post('/api/reports', edit, async (req, res) => {
       const labClause = filters.labId ? ' AND l.id=?' : ''
       if (filters.labId) summaryArgs.push(filters.labId)
       rows = (await pool.execute(`${matrixCaseResults()}
-        SELECT l.project,l.cycle,c.case_id AS caseId,c.variant,c.name,r.evidenceCount,r.outcome
+        SELECT l.project,l.cycle,c.case_id AS caseId,c.variant,c.name,r.evidenceCount,r.outcome,s.url AS jiraTicketUrl
         FROM case_results r JOIN qa_functional_cases c ON c.id=r.id
         JOIN qa_functional_labs l ON l.id=c.lab_id
+        LEFT JOIN qa_case_jira_sync s ON s.case_id=c.id
         WHERE l.project_id=?${labClause}
-        ORDER BY FIELD(r.outcome,'Aprobado','Fallido','Pendiente'),l.cycle,c.case_id,c.variant`, summaryArgs))[0]
+        ORDER BY FIELD(r.outcome,'Aprobado','Fallido','Bloqueado','Pendiente'),l.cycle,c.case_id,c.variant`, summaryArgs))[0]
       if (filters.labId && !rows.length) {
         const [[lab]] = await pool.execute('SELECT id FROM qa_functional_labs WHERE id=? AND project_id=?', [filters.labId, filters.projectId])
         if (!lab) fail(400, 'El laboratorio no pertenece al proyecto seleccionado.')

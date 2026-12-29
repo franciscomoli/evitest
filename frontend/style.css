@@ -177,6 +177,8 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; text-align: le
 th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { font-size: .8rem; color: var(--muted); white-space: nowrap; background: #f7f9f7; }
 td small { display: block; color: var(--muted); }
+.jira-ticket-link { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.jira-issue-key { color: var(--muted); font: .75rem ui-monospace, SFMono-Regular, Menlo, monospace; }
 td:first-child { width: 1%; }
 .functional-matrix td[data-label="Caso"] {
   width: 20%;

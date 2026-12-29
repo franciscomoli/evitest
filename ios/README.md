@@ -10,6 +10,8 @@ Los administradores pueden ver el contador **Online** en **Proto**. En **Número
 
 App SwiftUI de captura para iOS 17 o posterior. Usa las cuentas de EviTest con rol Administrador, Editor QA o Lector. Puedes elegir un caso de una matriz o introducir los datos manualmente. Cada captura admite hasta cinco fotos y se guarda para revisión.
 
+En **Perfil > Historial de cambios** se consultan las novedades por versión, con fecha e ID del commit cuando están registrados.
+
 Con Push Notifications habilitado en la firma y `EVITEST_PUSH_ENABLED=YES`, la app solicita permiso al iniciar sesión y registra el token APNs asociado a la cuenta. Cuando cambia el estado agregado de un caso de matriz a **Aprobado**, **Fallido** o **Bloqueado**, el backend envía un push a las instalaciones iOS registradas de usuarios habilitados con acceso al proyecto. iOS puede silenciar o bloquear los avisos desde Ajustes.
 
 ## Instalar para pruebas

@@ -1405,9 +1405,12 @@ function renderLab(lab) {
           : jiraNeedsCompletion ? 'Marcar Realizado en Jira'
             : item.jiraStatus === 'Realizado' ? 'Realizado en Jira' : 'Enviado a Jira'
           : 'Enviar a Jira'
+    const jiraTaskLink = item.jiraIssueUrl
+      ? '<small class="jira-ticket-link">' + externalAnchor(item.jiraIssueUrl, 'Abrir tarea Jira')
+        + (item.jiraIssueKey ? '<span class="jira-issue-key">' + escape(item.jiraIssueKey) + '</span>' : '') + '</small>' : ''
     return '<tr><td data-label="Caso">' + escape(item.caseId)
     + '<small>' + escape(item.variant) + '</small></td><td data-label="Nombre"><button class="link" data-case-view="' + index + '">'
-    + escape(item.name) + '</button>' + (item.jiraIssueUrl ? '<small>' + externalAnchor(item.jiraIssueUrl, 'Ver tarea Jira') + '</small>' : '')
+    + escape(item.name) + '</button>' + jiraTaskLink
     + (item.jiraTicketUrl && item.jiraTicketUrl !== item.jiraIssueUrl
       ? '<small>' + jiraTicketAnchor(item.jiraTicketUrl) + '</small>' : '')
     + (canEdit() ? '<div><button type="button" class="case-copy-button" data-case-copy="' + index + '">Copiar caso</button></div>' : '')
@@ -1694,7 +1697,7 @@ function reportDialog(title, scopeControls, resolveScope, afterCreate, summary =
   openDialog(title, '<form class="stack" id="export-form">'
     + control('name', summary ? 'Resumen de ejecución' : 'Reporte QA', undefined, { label: 'Nombre del reporte', required: true })
     + scopeControls
-    + control('format', 'docx', { docx: 'Word (.docx)', xlsx: 'Excel (.xlsx)' }, { label: 'Formato' })
+    + control('format', 'xlsx', { docx: 'Word (.docx)', xlsx: 'Excel (.xlsx)' }, { label: 'Formato' })
     + (summary ? '' : control('group', 'caseId', { caseId: groups.caseId, type: groups.type, date: groups.date }, { label: 'Agrupar por' })
       + '<div id="privacy">'
       + control('privacy', 'masked', { masked: 'Incluir solo imágenes con zonas ocultas', adjusted: 'Incluir imágenes revisadas', omit: 'Omitir todas las imágenes' }, { label: 'Privacidad de las imágenes' })

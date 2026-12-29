@@ -431,18 +431,19 @@ export async function makeReport(rows, format, group, origin, imageFor) {
 }
 
 export async function makeExecutionSummaryReport(cases, format, { project, lab }) {
-  const counts = Object.fromEntries(['Aprobado', 'Fallido', 'Pendiente'].map(status => [status, 0]))
+  const statuses = ['Aprobado', 'Fallido', 'Bloqueado', 'Pendiente']
+  const counts = Object.fromEntries(statuses.map(status => [status, 0]))
   for (const item of cases) counts[item.outcome] = (counts[item.outcome] || 0) + 1
-  const statuses = ['Aprobado', 'Fallido', 'Pendiente']
+  const executedCount = cases.filter(item => Number(item.evidenceCount) > 0).length
   if (format === 'xlsx') {
     const workbook = new ExcelJS.Workbook()
     const sheet = workbook.addWorksheet('Resumen de ejecución')
     sheet.columns = [
       { key: 'status', header: 'Estado', width: 18 }, { key: 'caseId', header: 'ID de caso', width: 18 },
       { key: 'variant', header: 'Variante', width: 18 }, { key: 'name', header: 'Caso de prueba', width: 48 },
-      { key: 'evidenceCount', header: 'Evidencias', width: 14 }
+      { key: 'jiraTicketUrl', header: 'Ticket Jira', width: 48 }, { key: 'evidenceCount', header: 'Evidencias', width: 14 }
     ]
-    sheet.mergeCells('A1:E1')
+    sheet.mergeCells('A1:F1')
     sheet.getCell('A1').value = 'Resumen de ejecución de pruebas'
     sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }
     sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF315844' } }
@@ -451,20 +452,27 @@ export async function makeExecutionSummaryReport(cases, format, { project, lab }
     sheet.addRow(['Generado', new Date().toLocaleString('es-CL')])
     sheet.addRow([])
     sheet.addRow(['Resumen por estado'])
-    sheet.addRow(['Estado', 'Casos'])
-    for (const status of statuses) sheet.addRow([status, counts[status]])
-    sheet.addRow(['Total', cases.length])
+    sheet.addRow(['Estado', 'Casos', '% del total'])
+    for (const status of statuses) {
+      const row = sheet.addRow([status, counts[status], cases.length ? counts[status] / cases.length : 0])
+      row.getCell(3).numFmt = '0.0%'
+    }
+    const totalRow = sheet.addRow(['Total', cases.length, cases.length ? 1 : 0])
+    totalRow.getCell(3).numFmt = '0.0%'
+    const executedRow = sheet.addRow(['Casos ejecutados', executedCount, cases.length ? executedCount / cases.length : 0])
+    executedRow.getCell(3).numFmt = '0.0%'
     sheet.addRow([])
     sheet.addRow(['Matriz por estado de ejecución'])
-    const header = sheet.addRow(['Estado', 'ID de caso', 'Variante', 'Caso de prueba', 'Evidencias'])
+    const header = sheet.addRow(['Estado', 'ID de caso', 'Variante', 'Caso de prueba', 'Ticket Jira', 'Evidencias'])
     header.font = { bold: true, color: { argb: 'FFFFFFFF' } }
     header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF315844' } }
     const order = new Map(statuses.map((status, index) => [status, index]))
     for (const item of [...cases].sort((a, b) => order.get(a.outcome) - order.get(b.outcome)
       || String(a.caseId).localeCompare(String(b.caseId), 'es'))) {
-      sheet.addRow([item.outcome, item.caseId, item.variant || '—', item.name || '—', Number(item.evidenceCount)])
+      sheet.addRow([item.outcome, item.caseId, item.variant || '—', item.name || '—',
+        item.jiraTicketUrl ? { text: item.jiraTicketUrl, hyperlink: item.jiraTicketUrl } : '—', Number(item.evidenceCount)])
     }
-    sheet.views = [{ state: 'frozen', ySplit: 14 }]
+    sheet.views = [{ state: 'frozen', ySplit: 16 }]
     return Buffer.from(await workbook.xlsx.writeBuffer())
   }
 
@@ -476,10 +484,11 @@ export async function makeExecutionSummaryReport(cases, format, { project, lab }
     children: [new Paragraph({ children: [new TextRun({ text: String(text ?? '—'), ...(header ? { color: 'FFFFFF', bold: true } : {}) })] })]
   })
   const table = rows => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows })
+  const wordStatuses = ['Aprobado', 'Fallido', 'Pendiente']
   const summaryRows = [new TableRow({ children: [cell('Estado', true), cell('Casos', true)] }),
-    ...statuses.map(status => new TableRow({ children: [cell(status), cell(counts[status])] })),
+    ...wordStatuses.map(status => new TableRow({ children: [cell(status), cell(counts[status])] })),
     new TableRow({ children: [cell('Total', true), cell(cases.length, true)] })]
-  const order = new Map(statuses.map((status, index) => [status, index]))
+  const order = new Map(wordStatuses.map((status, index) => [status, index]))
   const matrixRows = [new TableRow({ tableHeader: true, children: ['Estado', 'ID de caso', 'Variante', 'Caso de prueba', 'Evidencias']
     .map(value => cell(value, true)) }), ...[...cases].sort((a, b) => order.get(a.outcome) - order.get(b.outcome)
       || String(a.caseId).localeCompare(String(b.caseId), 'es')).map(item => new TableRow({ children: [

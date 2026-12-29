@@ -99,6 +99,15 @@ export function createJiraClient({ env = process.env, fetchImpl = fetch } = {}) 
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields })
       })
     },
+    async issueComments(issueKey, startAt = 0, maxResults = 100) {
+      const query = new URLSearchParams({ startAt: String(startAt), maxResults: String(maxResults) })
+      return request('issue/' + encodeURIComponent(issueKey) + '/comment?' + query)
+    },
+    async addIssueComment(issueKey, body) {
+      return request('issue/' + encodeURIComponent(issueKey) + '/comment', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body })
+      })
+    },
     async transitionToRealizado(issueKey) {
       const encodedKey = encodeURIComponent(issueKey)
       const issue = await request('issue/' + encodedKey + '?fields=status')
