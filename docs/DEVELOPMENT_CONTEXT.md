@@ -59,6 +59,7 @@ La bandeja permite buscar por caso, variante, nombre de evidencia y campos del d
 
 - En el detalle de un laboratorio, Administrador y Editor QA pueden importar un ZIP de la carpeta generada por Allure. Se requiere `widgets/summary.json` y `data/test-cases`; el ZIP admite hasta 128 MB, el contenido descomprimido hasta 300 MB y cada archivo hasta 48 MB.
 - Cada importación crea una ejecución histórica independiente del estado de la matriz y de las evidencias manuales. La vista presenta conteos, duración, filtros por estado/nombre/suite y detalle de pasos, errores, parámetros y adjuntos.
+- En el listado de Funcionales, Casos conserva el total de la matriz y muestra debajo el total de pruebas Allure de la última importación. Los tres indicadores suman passed a Aprobado, failed y broken a Fallido, y skipped a Bloqueado. Estos agregados son visuales y no cambian los estados de la matriz.
 - Los resultados y adjuntos importados se cifran con `DATA_KEY`; su lectura aplica la autorización del proyecto por team. Los adjuntos se sirven desde rutas autenticadas. El reporte HTML/JavaScript incluido no se ejecuta dentro del origen de EviTest.
 - La URL externa Allure del laboratorio continúa disponible para reportes publicados. Para la importación, revisar `backend/allure-report.js`, migración `019-allure-runs` y endpoints `/api/functional-labs/:id/allure-runs`.
 

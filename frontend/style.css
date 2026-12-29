@@ -190,7 +190,6 @@ td:first-child { width: 1%; }
 .allure-latest-summary { margin: 12px 0 17px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f7f9f7; }
 .allure-latest-summary .heading { margin-bottom: 8px; }
 .allure-latest-summary h3 { margin: 0; }
-.allure-pills { margin-top: 5px; }
 .allure-summary dt { font-size: .78rem; }
 .allure-summary dd { font-size: 1.35rem; }
 .allure-stat-passed { background: #e3f3e8; color: #215837; }
